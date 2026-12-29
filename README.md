@@ -200,7 +200,7 @@ El token se obtiene con `POST /api/auth/login`.
 | PUT | `/api/sites/:id` | * | Editar sitio |
 | DELETE | `/api/sites/:id` | * | Eliminar sitio |
 | GET | `/api/history/:id` | * | Historial de checks. Params: `?since=<ms>&until=<ms>` |
-| GET | `/api/history/:id/csv` | — | Exportar historial como CSV |
+| GET | `/api/history/:id/csv` | * | Exportar historial como CSV. Params: `?since=<ms>&until=<ms>` |
 | GET | `/api/stats/:id` | * | Estadísticas calculadas. Params: `?since=<ms>&until=<ms>` |
 | GET/POST | `/api/heartbeat/<token>/ping` | — | Ping de una tarea. Params: `?status=ok\|fail&msg=<texto>` |
 | POST | `/api/sites/:id/ping-token` | * | Generar un token de ping nuevo (anula el anterior) |
@@ -246,6 +246,8 @@ else
   curl -fsS --retry 5 -G "$PING" -d status=fail --data-urlencode "msg=la copia ha fallado"
 fi
 ```
+
+Las tareas nuevas nacen ocultas en `/status`; se pueden mostrar desde el editor.
 
 Una tarea queda **Pendiente**, sin avisar, hasta su primer ping, al reanudarla, o si el plazo venció con StatusMon apagado.
 

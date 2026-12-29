@@ -64,7 +64,7 @@ function buildZipBuffer(entries) {
 // ──────────────────────────────────────────────────────────────────
 const nodemailer = require('nodemailer');
 
-const APP_VERSION = '5.8.1';
+const APP_VERSION = '5.9.0';
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const netCrypto = require('./network/crypto');
@@ -152,9 +152,8 @@ app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 // Auth middleware for all /api/* except public endpoints
 app.use('/api', (req, res, next) => {
   const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/'];
-  const isCSV = req.path.endsWith('/csv');
   const isFavicon = /^\/sites\/[^/]+\/favicon$/.test(req.path);
-  if (PUBLIC.some(p => req.path.startsWith(p.replace('/api',''))) || isCSV || isFavicon) return next();
+  if (PUBLIC.some(p => req.path.startsWith(p.replace('/api',''))) || isFavicon) return next();
   return requireAuth(req, res, next);
 });
 
@@ -407,7 +406,8 @@ const DEFAULT_CONFIG = {
     enabled: false,
     url: '',               // global webhook URL
     type: 'discord',       // discord | slack | telegram | ntfy | generic
-    telegramChatId: ''
+    telegramChatId: '',
+    ntfyPriority: 5        // prioridad de las caídas en ntfy (1-5)
   }
 };
 
@@ -884,6 +884,13 @@ async function checkSiteResilient(site) {
 }
 
 // ─── Notifications ────────────────────────────────────────────────
+// Clase de servicio, para iconos y filtros: web | task | tcp | ssl | dns
+function siteKind(site) {
+  if (hb.isHeartbeat(site)) return 'task';
+  const m = /^(tcp|ssl|dns):/i.exec(site.url || '');
+  return m ? m[1].toLowerCase() : 'web';
+}
+
 function alertDetail(result) {
   if (result.error) return `Error: ${result.error}`;
   if (result.checkType === 'heartbeat') return result.message ? `Ping recibido: ${result.message}` : 'Ping recibido';
@@ -901,15 +908,19 @@ function resolveWebhook(cfg, site) {
 }
 
 const NTFY_STYLE = {
-  down:         { priority: 5, tags: 'rotating_light' },
-  up:           { priority: 3, tags: 'white_check_mark' },
-  ssl_warn:     { priority: 4, tags: 'warning' },
-  ssl_critical: { priority: 5, tags: 'rotating_light' },
+  down:         { max: 5, tags: 'rotating_light' },
+  up:           { max: 3, tags: 'white_check_mark' },
+  ssl_warn:     { max: 4, tags: 'warning' },
+  ssl_critical: { max: 5, tags: 'rotating_light' },
 };
+// Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
+// avisos menos graves nunca la superan.
+const validPriority = v => ([1, 2, 3, 4, 5].includes(Number(v)) ? Number(v) : null);
+const alertPriority = (cfg, site) => validPriority(site.ntfyPriority) ?? validPriority(cfg.webhook?.ntfyPriority) ?? 5;
 // Las cabeceras HTTP solo admiten ASCII; ntfy descodifica RFC 2047.
 const headerText = t => (/^[\x20-\x7e]*$/.test(t) ? t : `=?UTF-8?B?${Buffer.from(t, 'utf8').toString('base64')}?=`);
 
-function buildWebhookRequest(wh, site, result, type) {
+function buildWebhookRequest(wh, site, result, type, priority = 5) {
   let emoji, status;
   if (type === 'down')          { emoji = '🔴'; status = 'CAÍDO'; }
   else if (type === 'up')       { emoji = '🟢'; status = 'RECUPERADO'; }
@@ -924,14 +935,14 @@ function buildWebhookRequest(wh, site, result, type) {
     // cambiarían el cuerpo, por si la URL venía preparada para el tipo genérico.
     const u = new URL(wh.url);
     ['template', 'tpl', 'x-template', 'message', 'm', 'x-message'].forEach(k => u.searchParams.delete(k));
-    const style = NTFY_STYLE[type] || { priority: 3, tags: 'bell' };
+    const style = NTFY_STYLE[type] || { max: 3, tags: 'bell' };
     return {
       url: u.href,
       body: hb.isHeartbeat(site) ? detail : `${detail}\n${site.url}`,
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
         'X-Title': headerText(`${site.name} — ${status}`.replace(/[\r\n]+/g, ' ')),
-        'X-Priority': String(style.priority),
+        'X-Priority': String(Math.min(style.max, priority)),
         'X-Tags': style.tags,
       },
     };
@@ -952,7 +963,7 @@ async function sendWebhook(cfg, site, result, type) {
   const wh = resolveWebhook(cfg, site);
   if (!wh) return;
   try {
-    const { url, body, headers } = buildWebhookRequest(wh, site, result, type);
+    const { url, body, headers } = buildWebhookRequest(wh, site, result, type, alertPriority(cfg, site));
     const u = new URL(url);
     const lib = u.protocol === 'https:' ? https : http;
     await new Promise((res, rej) => {
@@ -1504,7 +1515,7 @@ app.get('/api/status/public', (req, res) => {
     if (tag && tag !== 'all' && !(site.tags || []).some(t => t.toLowerCase() === tag.toLowerCase())) return;
     const st = computeStats(history[id] || []);
     pub[id] = {
-      up: s.up, pending: !!s.pending, name: s.name, url: s.url, lastCheck: s.lastCheck,
+      kind: siteKind(site), up: s.up, pending: !!s.pending, name: s.name, url: s.url, lastCheck: s.lastCheck,
       ...(hb.isHeartbeat(site) ? { type: 'heartbeat', lastPing: s.lastPing || null } : {}),
       statusCode: s.statusCode, tags: site.tags || [],
       maintenance: !!site.maintenance,
@@ -1516,8 +1527,8 @@ app.get('/api/status/public', (req, res) => {
     };
   });
   const cfg = loadConfig();
-  // Available tags for filter UI
-  const allTags = [...new Set(sites.flatMap(s => s.tags || []))];
+  // Available tags for filter UI (sin las de sitios ocultos)
+  const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
   res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags });
 });
 
@@ -1530,7 +1541,8 @@ app.post('/api/sites', (req, res) => {
   const url = normalizeUrl(req.body.url || (isHb ? hb.defaultUrl(name) : ''));
   if (!name || !url) return res.status(400).json({ error: 'Nombre y URL válida obligatorios' });
   const id = String(Date.now());
-  const isPublic = req.body.public !== false; // default true
+  // Una tarea nace oculta: su nombre revela qué copias o procesos hay
+  const isPublic = isHb ? req.body.public === true : req.body.public !== false;
   const site = { id, name, url, timeout: timeout || loadConfig().defaultTimeout || 10000, tags: tags || [], paused: false, public: isPublic, webhook: webhook || null };
   if (req.body.type) site.type = String(req.body.type);
   const interval = parseInt(req.body.checkInterval, 10);
@@ -1628,19 +1640,25 @@ app.get('/api/history/:id', (req, res) => {
   res.json(h);
 });
 
-// CSV export
+// CSV export (requiere sesión, como el resto del historial)
+const csvCell = v => {
+  let t = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`; // que Excel no lo ejecute como fórmula
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
 app.get('/api/history/:id/csv', (req, res) => {
   const { sites } = loadSites();
   const site = sites.find(s => s.id === req.params.id);
-  const h = history[req.params.id] || [];
+  let h = history[req.params.id] || [];
+  const since = parseInt(req.query.since, 10), until = parseInt(req.query.until, 10);
+  if (since) h = h.filter(e => e.ts >= since);
+  if (until) h = h.filter(e => e.ts <= until);
   const name = site?.name || req.params.id;
-  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="statusmon-${name.replace(/[^a-z0-9]/gi,'_')}.csv"`);
-  // La descarga es pública: el texto que envían los scripts no sale en ella
-  const hideError = hb.isHeartbeat(site);
   const rows = ['timestamp,datetime,up,responseTime_ms,ttfb_ms,statusCode,bodySize_bytes,error'];
   h.forEach(e => {
-    rows.push([e.ts, new Date(e.ts).toISOString(), e.up?1:0, e.responseTime||'', e.ttfb||'', e.statusCode||'', e.bodySize||'', (hideError ? (e.up ? '' : 'fallo') : (e.error||'')).replace(/,/g,';')].join(','));
+    rows.push([e.ts, new Date(e.ts).toISOString(), e.up?1:0, e.responseTime||'', e.ttfb||'', e.statusCode||'', e.bodySize||'', csvCell(e.error)].join(','));
   });
   res.send(rows.join('\n'));
 });
@@ -2482,7 +2500,8 @@ app.get('/badge/:name', (req, res) => {
   const name = req.params.name;
   // Find site by name (case-insensitive) or id
   const { sites } = loadSites();
-  const site = sites.find(s =>
+  // Los sitios ocultos no existen para el público
+  const site = sites.filter(s => s.public !== false).find(s =>
     s.name.toLowerCase() === name.toLowerCase() ||
     s.id === name ||
     (s.url && s.url.toLowerCase().includes(name.toLowerCase()))
@@ -2492,7 +2511,8 @@ app.get('/badge/:name', (req, res) => {
   const color = up === true ? '#2affa0' : up === false ? '#ff3d6b' : '#4a4d6e';
   const label = up === true ? 'operativo' : up === false ? 'caído' : 'desconocido';
   const dot = up === true ? '●' : up === false ? '●' : '○';
-  const siteName = site ? site.name : name;
+  const siteName = site ? site.name : name.slice(0, 60);
+  const safeName = siteName.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const textWidth = siteName.length * 6.5 + 20;
   const totalWidth = textWidth + 80;
 
@@ -2502,7 +2522,7 @@ app.get('/badge/:name', (req, res) => {
     <rect width="${totalWidth}" height="20" rx="4" fill="#1a1c2e"/>
     <rect x="0" y="0" width="${textWidth}" height="20" rx="4" fill="#12141f"/>
     <rect x="${textWidth-4}" y="0" width="4" height="20" fill="#12141f"/>
-    <text x="10" y="14" font-family="monospace" font-size="11" fill="#dde0f5">${siteName}</text>
+    <text x="10" y="14" font-family="monospace" font-size="11" fill="#dde0f5">${safeName}</text>
     <text x="${textWidth + 8}" y="14" font-family="monospace" font-size="11" fill="${color}">${dot} ${label}</text>
   </svg>`);
 });

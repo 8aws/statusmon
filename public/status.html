@@ -15,6 +15,7 @@
 :root{
   --bg:#1c1f2e;--s1:#222533;--s2:#272a3a;--border:#2e3248;--border2:#252840;
   --text:#eef0fa;--muted:#8b8fb8;--faint:#222538;
+  --k-web:#62b0ff;--k-task:#f08be4;--k-other:#9a9ec4;
   --up:#2affa0;--up2:rgba(42,255,160,.1);
   --down:#ff3d6b;--down2:rgba(255,61,107,.1);
   --warn:#ffc21a;--warn2:rgba(255,194,26,.12);
@@ -85,8 +86,14 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .s-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
 .s-dot.up{background:var(--up);box-shadow:0 0 6px var(--up)}.s-dot.down{background:var(--down);box-shadow:0 0 6px var(--down);animation:pulse 1.5s infinite}.s-dot.unknown{background:var(--muted)}
 .s-info{min-width:0}.s-info .name{font-family:var(--sans);font-weight:700;font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.s-info .url{font-size:10px;color:#a0a4cc;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s-info .url{font-size:10px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .s-info .tags{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.s-info .name{display:flex;align-items:center;gap:7px}.s-info .name span:last-child{overflow:hidden;text-overflow:ellipsis}
+.kind-ico{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;font-size:14px;flex-shrink:0;color:var(--kc);background:color-mix(in srgb,var(--kc) 14%,transparent)}
+.kind-web{--kc:var(--k-web)}.kind-task{--kc:var(--k-task)}.kind-tcp,.kind-ssl,.kind-dns,.kind-other{--kc:var(--k-other)}
+button.tag-pill{font-family:inherit}.tag-pill i{color:var(--kc,inherit)}
+.tag-pill.kind[aria-pressed="true"]{border-color:var(--kc,var(--text));color:var(--text)}
+.tag-sep{width:1px;height:16px;background:var(--border)}
 .s-tag{font-size:9px;padding:1px 6px;border-radius:4px;background:var(--faint);color:var(--muted);border:1px solid var(--border2)}
 .s-metric{text-align:center}
 .s-metric .val{font-size:13px;font-weight:600;color:var(--text)}
@@ -135,6 +142,8 @@ footer a{color:var(--muted);text-decoration:none}
 footer a:hover{color:var(--text)}
 
 @media(max-width:600px){
+  header{flex-wrap:wrap}
+  .header-right{flex-wrap:wrap}
   .service-card{grid-template-columns:8px 1fr;row-gap:6px}
   .service-card .s-metric{display:none}
   .service-card .s-info{grid-column:2}
@@ -217,7 +226,7 @@ footer a:hover{color:var(--text)}
   <!-- Community banner -->
 <div style="margin-top:48px;background:linear-gradient(135deg,rgba(108,99,255,.12),rgba(42,255,160,.08));border:1px solid rgba(108,99,255,.25);border-radius:14px;padding:28px 32px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap">
   <div>
-    <div style="font-family:var(--sans);font-size:18px;font-weight:800;color:#fff;margin-bottom:6px">¿Quieres tu propio StatusMon?</div>
+    <div style="font-family:var(--sans);font-size:18px;font-weight:800;color:var(--text);margin-bottom:6px">¿Quieres tu propio StatusMon?</div>
     <div style="font-size:12px;color:var(--muted);font-family:var(--mono)">Self-hosted · Gratuito · Sin límites · <span id="banner-nodes" style="color:var(--up)">–</span> instalaciones en la red</div>
   </div>
   <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -318,7 +327,21 @@ async function loadStatus() {
   }
 }
 
+const KINDS = {
+  web:   { icon: 'ti-world', label: 'Web', plural: 'Webs' },
+  task:  { icon: 'ti-clock-check', label: 'Tarea', plural: 'Tareas' },
+  tcp:   { icon: 'ti-plug-connected', label: 'Puerto TCP' },
+  ssl:   { icon: 'ti-certificate', label: 'Certificado SSL' },
+  dns:   { icon: 'ti-sitemap', label: 'DNS' },
+  other: { icon: 'ti-dots', plural: 'Otros' },
+};
+const kindGroup = s => (s.kind === 'task' ? 'task' : !s.kind || s.kind === 'web' ? 'web' : 'other');
+let kindFilter = 'all';
+let _lastData = null;
+function setKind(k) { kindFilter = k; if (_lastData) render(_lastData); }
+
 function render(data) {
+  _lastData = data;
   const entries = Object.values(data.status || {});
   const up = entries.filter(s => s.up && !s.maintenance);
   const down = entries.filter(s => s.up === false && !s.maintenance);   // mantenimiento no cuenta como incidencia
@@ -358,15 +381,23 @@ function render(data) {
     incSection.style.display = 'none';
   }
 
-  // Tag filter bar
+  // Barra de filtros: por tipo (si hay más de uno) y por etiqueta
   const tagBar = document.getElementById('tagBar');
-  if (data.allTags && data.allTags.length > 0) {
+  const present = ['web', 'task', 'other'].filter(k => entries.some(s => kindGroup(s) === k));
+  if (kindFilter !== 'all' && !present.includes(kindFilter)) kindFilter = 'all';
+  const kindBtns = present.length > 1 ? ['all', ...present].map(k =>
+    `<button type="button" class="tag-pill kind ${k === 'all' ? '' : 'kind-' + k}" aria-pressed="${kindFilter === k}" onclick="setKind('${k}')">${k === 'all' ? 'Todo' : `<i class="ti ${KINDS[k].icon}"></i> ${KINDS[k].plural}`}</button>`).join('') : '';
+  const hasTags = data.allTags && data.allTags.length > 0;
+  if (!hasTags) {
+    tagBar.style.display = kindBtns ? 'flex' : 'none';
+    tagBar.innerHTML = kindBtns && `<span class="tag-bar-label">Filtrar:</span>${kindBtns}`;
+  } else {
     tagBar.style.display = 'flex';
-    const allLink = `<a class="tag-pill all${!activeTag?' active':''}" href="/status">Todos</a>`;
+    const allLink = `<a class="tag-pill all${!activeTag?' active':''}" href="/status">${kindBtns ? 'Todas las etiquetas' : 'Todos'}</a>`;
     const tagLinks = data.allTags.map(t =>
       `<a class="tag-pill${activeTag===t?' active':''}" href="/status/${encodeURIComponent(t)}">${t}</a>`
     ).join('');
-    tagBar.innerHTML = `<span class="tag-bar-label">Filtrar:</span>${allLink}${tagLinks}`;
+    tagBar.innerHTML = `<span class="tag-bar-label">Filtrar:</span>${kindBtns}${kindBtns ? '<span class="tag-sep"></span>' : ''}${allLink}${tagLinks}`;
   }
 
   // Summary stats
@@ -386,7 +417,7 @@ function render(data) {
   // Sort: down first, then by name
   // Orden: incidencias reales primero, luego mantenimiento, luego operativos
   const rank = s => s.maintenance ? 1 : (s.up === false ? 0 : 2);
-  const sorted = [...entries].sort((a, b) => {
+  const sorted = entries.filter(s => kindFilter === 'all' || kindGroup(s) === kindFilter).sort((a, b) => {
     const r = rank(a) - rank(b);
     return r !== 0 ? r : a.name.localeCompare(b.name);
   });
@@ -400,7 +431,7 @@ function render(data) {
     return `<div class="service-card ${cls}">
       <div class="s-dot ${dotCls}"></div>
       <div class="s-info">
-        <div class="name">${s.name}</div>
+        <div class="name"><span class="kind-ico kind-${s.kind || 'web'}" title="${(KINDS[s.kind] || KINDS.web).label}" role="img" aria-label="${(KINDS[s.kind] || KINDS.web).label}"><i class="ti ${(KINDS[s.kind] || KINDS.web).icon}"></i></span><span>${s.name}</span></div>
         <div class="url">${isHb ? 'Tarea programada' : s.url}</div>
         ${tags ? `<div class="tags">${tags}</div>` : ''}
       </div>
@@ -484,6 +515,11 @@ function startCountdown(sec) {
 }
 
 // ─── Status page theme ────────────────────────────────────────────
+const LIGHT_VARS = {
+  '--s2':'#eef0f8','--border':'#d8daf0','--border2':'#c0c3e0','--muted':'#666a8c','--faint':'#e8eaf5',
+  '--up':'#008f5f','--up2':'rgba(0,184,122,.1)','--down':'#e0234e','--down2':'rgba(224,35,78,.1)',
+  '--warn':'#b85f00','--warn2':'rgba(245,130,10,.12)','--k-web':'#1d6fe0','--k-task':'#b02a9a','--k-other':'#5f6480',
+};
 async function applyStatusTheme() {
   try {
     const res = await fetch('/api/status-theme');
@@ -491,6 +527,12 @@ async function applyStatusTheme() {
     const t = await res.json();
     const root = document.documentElement;
     if (t.bg)     { root.style.setProperty('--bg', t.bg); root.style.setProperty('--s1', t.bg); document.getElementById('themeColor').content = t.bg; }
+    // Con fondo claro, el resto de colores también tiene que ser claro: si no,
+    // quedan bordes y etiquetas oscuros sobre texto oscuro.
+    if (/^#[0-9a-f]{6}$/i.test(t.bg || '')) {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(t.bg.slice(i, i + 2), 16));
+      if (0.299 * r + 0.587 * g + 0.114 * b > 150) Object.entries(LIGHT_VARS).forEach(([k, v]) => root.style.setProperty(k, v));
+    }
     if (t.text)   { root.style.setProperty('--text', t.text); }
     if (t.accent) { root.style.setProperty('--accent', t.accent); root.style.setProperty('--accent2', t.accent+'1a'); }
     if (t.cardStyle && t.cardStyle !== 'default') document.body.dataset.cardStyle = t.cardStyle;

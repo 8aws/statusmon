@@ -20,6 +20,7 @@
 :root {
   --bg:#f4f5fb;--s1:#ffffff;--s2:#eef0f8;--border:#d8daf0;--border2:#c0c3e0;
   --text:#1a1c2e;--muted:#7a7d9e;--faint:#e8eaf5;
+  --k-web:#1d6fe0;--k-task:#b02a9a;--k-other:#5f6480;
   --up:#00b87a;--up2:rgba(0,184,122,.1);
   --down:#e0234e;--down2:rgba(224,35,78,.1);
   --warn:#f5820a;--warn2:rgba(245,130,10,.12);
@@ -30,6 +31,7 @@
 [data-theme="dark"]{
   --bg:#07080d;--s1:#0d0e18;--s2:#12141f;--border:#1a1c2e;--border2:#252840;
   --text:#dde0f5;--muted:#4a4d6e;--faint:#1a1c2a;
+  --k-web:#62b0ff;--k-task:#f08be4;--k-other:#9a9ec4;
   --up:#2affa0;--up2:rgba(42,255,160,.1);
   --down:#ff3d6b;--down2:rgba(255,61,107,.1);
   --warn:#ffc21a;--warn2:rgba(255,194,26,.12);
@@ -93,7 +95,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .grp-chev{font-size:9px;transition:transform .15s;display:inline-block}
 .group-header.collapsed .grp-chev{transform:rotate(-90deg)}
 .group-body.collapsed{display:none}
-.sort-sel{background:var(--s1);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--mono);font-size:12px;padding:7px 9px;cursor:pointer;outline:none;transition:border-color .15s}
+.sort-sel{max-width:100%;min-width:0;background:var(--s1);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--mono);font-size:12px;padding:7px 9px;cursor:pointer;outline:none;transition:border-color .15s}
 .sort-sel:hover,.sort-sel:focus{border-color:var(--accent)}
 #sitesGrid[data-sort]:not([data-sort="manual"]) .drag-handle{visibility:hidden;pointer-events:none}
 
@@ -138,6 +140,14 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .site-row.drag-over{border-color:var(--accent)!important;background:var(--accent2)!important}
 .site-row.drag-source{opacity:.4}
 .name-row{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
+.kind-ico{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;font-size:14px;flex-shrink:0;color:var(--kc);background:color-mix(in srgb,var(--kc) 14%,transparent)}
+.kind-web{--kc:var(--k-web)}.kind-task{--kc:var(--k-task)}.kind-tcp,.kind-ssl,.kind-dns,.kind-other{--kc:var(--k-other)}
+.kind-filter{display:flex;gap:4px;flex-wrap:wrap}
+.kind-btn{display:inline-flex;align-items:center;gap:5px;background:var(--s1);border:1px solid var(--border);border-radius:8px;color:var(--muted);font-family:var(--mono);font-size:12px;padding:6px 10px;cursor:pointer;transition:.15s;white-space:nowrap}
+.kind-btn i{color:var(--kc,inherit);font-size:14px}
+.kind-btn:hover{color:var(--text);border-color:var(--border2)}
+.kind-btn[aria-pressed="true"]{color:var(--text);border-color:var(--kc,var(--accent));background:color-mix(in srgb,var(--kc,var(--accent)) 12%,transparent)}
+.kind-btn .n{font-size:10px;color:var(--muted)}
 .fav-img{width:14px;height:14px;border-radius:3px;object-fit:contain;flex-shrink:0;opacity:.85}
 .health-badge{font-size:9px;font-weight:700;padding:1px 5px;border-radius:5px;flex-shrink:0;font-family:var(--mono);line-height:1.5}
 .health-badge.great{background:var(--up2);color:var(--up)}
@@ -154,10 +164,10 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .ub-seg.down{background:var(--down);opacity:.9}
 .baseline-dot{color:var(--warn);font-size:9px;margin-left:2px;vertical-align:super;line-height:1}
 /* ── Filter bar ── */
-.filter-bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
-.filter-input{flex:1;background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:7px 12px 7px 34px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;transition:border-color .15s}
+.filter-bar{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.filter-input{width:100%;background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:7px 12px 7px 34px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;transition:border-color .15s}
 .filter-input:focus{border-color:var(--accent)}
-.filter-wrap{position:relative;flex:1}
+.filter-wrap{position:relative;flex:1 1 220px;min-width:0}
 .filter-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px;pointer-events:none;line-height:1}
 .filter-clear{position:absolute;right:9px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:2px;line-height:1;transition:color .15s}
 .filter-clear:hover{color:var(--text)}
@@ -170,7 +180,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .detail-title{font-family:var(--sans);font-size:24px;font-weight:800;color:var(--text);line-height:1}
 .detail-url{font-size:12px;color:var(--muted);margin-top:5px;word-break:break-all}
 .detail-status{display:flex;align-items:center;gap:8px;margin-top:8px}
-.d-actions{display:flex;gap:7px;align-items:flex-start;margin-top:2px;flex-shrink:0;flex-wrap:wrap}
+.d-actions{display:flex;gap:7px;align-items:flex-start;margin-top:2px;max-width:100%;flex-wrap:wrap}
 
 .sg{display:grid;gap:8px;margin-bottom:16px}
 .sg-4{grid-template-columns:repeat(4,1fr)}.sg-3{grid-template-columns:repeat(3,1fr)}.sg-2{grid-template-columns:repeat(2,1fr)}
@@ -574,6 +584,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
       <input type="search" id="filterInput" class="filter-input" placeholder="Buscar por nombre, URL o etiqueta…" oninput="filterSites()" autocomplete="off">
       <button class="filter-clear" id="filterClear" onclick="clearFilter()" title="Limpiar filtro" style="display:none"><i class="ti ti-x"></i></button>
     </div>
+    <div class="kind-filter" id="kindFilter" role="group" aria-label="Filtrar por tipo" style="display:none"></div>
     <select id="sortSel" class="sort-sel" onchange="setSortBy(this.value)" title="Ordenar la lista">
       <option value="manual">↕ Orden manual</option>
       <option value="name">A–Z · Nombre</option>
@@ -614,7 +625,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
     <div class="d-actions">
       <button class="btn btn-sm" onclick="checkNowDetail()"><i class="ti ti-refresh"></i> Comprobar</button>
       <button class="btn btn-sm" id="d-pauseBtn" onclick="togglePauseDetail()"><i class="ti ti-player-pause"></i> Pausar</button>
-      <a class="btn btn-sm" id="d-csvBtn" href="#" target="_blank" style="text-decoration:none"><i class="ti ti-download"></i> CSV</a>
+      <button class="btn btn-sm" id="d-csvBtn" onclick="exportCsv()" title="Exportar el periodo elegido"><i class="ti ti-download"></i> CSV</button>
       <button class="btn btn-sm" id="d-slaBtn" onclick="exportSla()" title="Exportar informe SLA del mes actual"><i class="ti ti-file-text"></i> SLA</button>
       <button class="btn btn-sm" id="d-timelineBtn" onclick="toggleTimeline()" title="Ver timeline de incidencias"><i class="ti ti-timeline"></i> Timeline</button>
       <button class="btn btn-sm" style="background:var(--down2);border-color:var(--down);color:var(--down)" onclick="deleteDetail()">Eliminar</button>
@@ -842,7 +853,11 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           <div class="field" style="margin-top:8px">
             <label for="cfg-wh-url">URL del webhook (o Bot Token para Telegram)</label>
             <input class="setting-input full" type="text" id="cfg-wh-url" placeholder="https://...">
-            <small id="cfg-wh-ntfy-hint" style="display:none;color:var(--muted);font-size:12px;margin-top:4px">URL completa del tema, p. ej. https://ntfy.sh/mi-tema. Si está protegido, añade <code>?auth=…</code>. Título, prioridad (5 en caídas) y etiquetas se ponen solos.</small>
+            <small id="cfg-wh-ntfy-hint" style="display:none;color:var(--muted);font-size:12px;margin-top:4px">URL completa del tema, p. ej. https://ntfy.sh/mi-tema. Si está protegido, añade <code>?auth=…</code>. El título y las etiquetas se ponen solos.</small>
+          </div>
+          <div class="setting-row" id="cfg-wh-ntfy-prio" style="display:none">
+            <label for="cfg-ntfy-priority"><div class="setting-label">Prioridad de las caídas</div><div class="setting-sub">Se puede cambiar en cada servicio, en Avanzado</div></label>
+            <select class="setting-input" id="cfg-ntfy-priority" style="width:130px;text-align:left"><option value="5">Máxima (5)</option><option value="4">Alta (4)</option><option value="3">Normal (3)</option><option value="2">Baja (2)</option><option value="1">Mínima (1)</option></select>
           </div>
           <div class="field" id="tg-chatid-field" style="display:none">
             <label for="cfg-tg-chatid">Telegram Chat ID</label>
@@ -1108,6 +1123,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           <button class="btn btn-sm" onclick="applyStatusPreset('dark')">🌙 Oscuro</button>
           <button class="btn btn-sm" onclick="applyStatusPreset('contrast')">◑ Alto contraste</button>
           <button class="btn btn-sm" onclick="applyStatusPreset('dracula')">🧛 Dracula</button>
+          <button class="btn btn-sm" onclick="applyStatusPreset('default')" style="grid-column:1/-1">↺ Colores originales</button>
         </div>
       </div>
       <div class="settings-section">
@@ -1340,6 +1356,13 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           <div class="field" id="e-wh-tg-field" style="display:none"><label>Telegram Chat ID</label><input id="e-wh-tg-chatid" class="setting-input full" placeholder="-100123456789"></div>
         </div>
       </div>
+      <div class="settings-section" id="e-ntfy-section" style="display:none">
+        <div class="settings-section-title">Prioridad en ntfy</div>
+        <div class="setting-row">
+          <label for="e-ntfy-priority"><div class="setting-label">Prioridad de las caídas</div><div class="setting-sub">Solo para este servicio</div></label>
+          <select class="setting-input" id="e-ntfy-priority" style="width:170px;text-align:left"><option value="">La de Ajustes</option><option value="5">Máxima (5)</option><option value="4">Alta (4)</option><option value="3">Normal (3)</option><option value="2">Baja (2)</option><option value="1">Mínima (1)</option></select>
+        </div>
+      </div>
       <div class="settings-section" id="e-cc-section">
         <div class="settings-section-title">Verificación de contenido</div>
         <div class="setting-row">
@@ -1488,6 +1511,7 @@ async function openSettings(){
   toggleCollapse('wh-body',serverCfg.webhook?.enabled||false);
   document.getElementById('cfg-wh-type').value=serverCfg.webhook?.type||'discord';
   document.getElementById('cfg-wh-url').value=serverCfg.webhook?.url||'';
+  document.getElementById('cfg-ntfy-priority').value=serverCfg.webhook?.ntfyPriority||5;
   document.getElementById('cfg-tg-chatid').value=serverCfg.webhook?.telegramChatId||'';
   updateWhTypeFields();
   // Correo tab
@@ -1808,6 +1832,7 @@ function updateWhTypeFields(){
   const t=document.getElementById('cfg-wh-type').value;
   document.getElementById('tg-chatid-field').style.display=t==='telegram'?'block':'none';
   document.getElementById('cfg-wh-ntfy-hint').style.display=t==='ntfy'?'block':'none';
+  document.getElementById('cfg-wh-ntfy-prio').style.display=t==='ntfy'?'':'none';
 }
 document.getElementById('cfg-wh-type').addEventListener('change',updateWhTypeFields);
 
@@ -1829,13 +1854,13 @@ async function saveSettings(){
     nasRefreshInterval:parseInt(document.getElementById('cfg-nas-interval').value)||30,
     maintenanceMode:document.getElementById('cfg-maint').checked,
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
-    webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value},
+    webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5},
     smtp:buildMailCfg(),
     network:{enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),continent:document.getElementById('cfg-net-continent').value,extraBootstraps:serverCfg.network?.extraBootstraps||[]},
     statusPage:{
-      bg:document.getElementById('sp-bg-hex').value||'',
-      text:document.getElementById('sp-text-hex').value||'',
-      accent:document.getElementById('sp-accent-hex').value||'',
+      bg:spColor('bg'),
+      text:spColor('text'),
+      accent:spColor('accent'),
       font:document.getElementById('sp-font').value||'',
       cardStyle:_spCardStyle||'default',
       title:document.getElementById('sp-title').value||'',
@@ -1896,11 +1921,14 @@ const SP_PRESETS={
   contrast:{bg:'#000000',text:'#ffffff',accent:'#ffff00'},
   dracula:{bg:'#282a36',text:'#f8f8f2',accent:'#bd93f9'},
 };
+// Colores propios de status.html. Solo se guardan los que el usuario elige:
+// guardar otros ajustes no debe fijar un tema.
+const SP_DEFAULT={bg:'#1c1f2e',text:'#eef0fa',accent:'#6c63ff'};
+const _spSet={bg:false,text:false,accent:false};
+const spColor=k=>_spSet[k]?document.getElementById('sp-'+k+'-hex').value||'':'';
 function loadStatusPageTab(){
   const sp=serverCfg.statusPage||{};
-  setSpColor('bg',sp.bg||'#f4f5fb');
-  setSpColor('text',sp.text||'#1a1c2e');
-  setSpColor('accent',sp.accent||'#4c44d4');
+  ['bg','text','accent'].forEach(k=>{_spSet[k]=!!sp[k];setSpColor(k,sp[k]||SP_DEFAULT[k]);});
   document.getElementById('sp-font').value=sp.font||'';
   document.getElementById('sp-title').value=sp.title||'';
   document.getElementById('sp-show-ttfb').checked=sp.showTtfb!==false;
@@ -1911,8 +1939,8 @@ function loadStatusPageTab(){
   ['bg','text','accent'].forEach(k=>{
     const picker=document.getElementById('sp-'+k);
     const hex=document.getElementById('sp-'+k+'-hex');
-    picker.oninput=()=>{hex.value=picker.value;};
-    hex.oninput=()=>{if(/^#[0-9a-fA-F]{6}$/.test(hex.value))picker.value=hex.value;};
+    picker.oninput=()=>{hex.value=picker.value;_spSet[k]=true;updateSpPreview();};
+    hex.oninput=()=>{_spSet[k]=true;if(/^#[0-9a-fA-F]{6}$/.test(hex.value))picker.value=hex.value;};
   });
 }
 function setSpColor(key,val){
@@ -1920,8 +1948,8 @@ function setSpColor(key,val){
   try{document.getElementById('sp-'+key+'-hex').value=val;}catch{}
 }
 function applyStatusPreset(name){
-  const p=SP_PRESETS[name];if(!p)return;
-  setSpColor('bg',p.bg);setSpColor('text',p.text);setSpColor('accent',p.accent);
+  const p=name==='default'?SP_DEFAULT:SP_PRESETS[name];if(!p)return;
+  ['bg','text','accent'].forEach(k=>{setSpColor(k,p[k]);_spSet[k]=name!=='default';});
   updateSpPreview();
 }
 function selectCardStyle(style){
@@ -1936,9 +1964,9 @@ function updateCardStyleBtns(){
   if(lbl)lbl.textContent=SP_CARD_LABELS[_spCardStyle]||_spCardStyle;
 }
 function updateSpPreview(){
-  const bg=document.getElementById('sp-bg-hex').value||'#f4f5fb';
-  const text=document.getElementById('sp-text-hex').value||'#1a1c2e';
-  const accent=document.getElementById('sp-accent-hex').value||'#4c44d4';
+  const bg=document.getElementById('sp-bg-hex').value||SP_DEFAULT.bg;
+  const text=document.getElementById('sp-text-hex').value||SP_DEFAULT.text;
+  const accent=document.getElementById('sp-accent-hex').value||SP_DEFAULT.accent;
   const el=document.getElementById('sp-preview');
   if(!el)return;
   el.style.background=bg;el.style.color=text;el.style.borderColor=accent;
@@ -2039,7 +2067,6 @@ function refreshRangeView(){
   drawChart(h);
   renderRangeSummary(h);
   renderRangeTable(h);
-  updateCsvLink();
 }
 
 function renderRangeSummary(h){
@@ -2086,16 +2113,25 @@ function renderRangeTable(h){
   }
 }
 
-function updateCsvLink(){
-  const btn=document.getElementById('d-csvBtn');if(!btn)return;
-  let url=`/api/history/${currentId}/csv`;
+function csvUrl(){
   const params=[];
   if(_customSince)params.push('since='+_customSince);
   else if(_rangeMs)params.push('since='+(Date.now()-_rangeMs));
   if(_customUntil)params.push('until='+_customUntil);
-  if(params.length)url+='?'+params.join('&');
-  btn.href=url;
+  return `/api/history/${currentId}/csv`+(params.length?'?'+params.join('&'):'');
 }
+// Con fetch y no con un enlace: la descarga necesita el token de la sesión
+async function downloadFile(url,fallbackName){
+  try{
+    const r=await apiFetch(url);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(await r.blob());
+    a.download=r.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1]||fallbackName;
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }catch(e){showToast('No se pudo exportar: '+e.message,'error');}
+}
+function exportCsv(){if(currentId)downloadFile(csvUrl(),`statusmon-${currentId}.csv`);}
 let refreshing=false;
 
 // ─── Helpers ───────────────────────────────────────────────────────
@@ -2214,7 +2250,7 @@ async function addSite(){
   document.getElementById('newName').value='';document.getElementById('newUrl').value='';
   pendingTags=[];renderTagChips();
   closeModal();await fetchAll();
-  if(isHb&&created.id)editSite(created.id); // enseña la URL de ping, que es el siguiente paso
+  if(isHb&&created.id){editSite(created.id);showToast('Tarea creada, oculta en /status. Copia su URL de ping','ok',5000);} // la URL es el siguiente paso
 }
 
 async function deleteSite(id,e){e.stopPropagation();if(!confirm('¿Eliminar?'))return;await apiFetch(`/api/sites/${id}`,{method:'DELETE'});await fetchAll();}
@@ -2437,6 +2473,7 @@ function renderList(){
   document.getElementById('s-up').textContent=up;
   document.getElementById('s-down').textContent=down;
   document.getElementById('s-ttfb').textContent=fmt(avgTtfb);
+  renderKindFilter();
   if(!sites.length){document.getElementById('sitesGrid').innerHTML='<div class="empty"><h3>Sin servicios</h3><p>Añade tu primer sitio.</p></div>';return;}
 
   // Group by tags
@@ -2447,6 +2484,7 @@ function renderList(){
   let html='';
   groups.forEach(({tag,sites:gs})=>{
     let filtered=filterQuery?gs.filter(s=>s.name.toLowerCase().includes(filterQuery)||s.url.toLowerCase().includes(filterQuery)||(s.tags||[]).some(t=>t.toLowerCase().includes(filterQuery))):gs;
+    if(kindFilter!=='all')filtered=filtered.filter(s=>kindGroup(s)===kindFilter);
     if(!filtered.length)return;
     filtered=sortSites(filtered);
     const hasHeader=tag&&allTags.length;
@@ -2454,7 +2492,7 @@ function renderList(){
     if(hasHeader)html+=`<div class="group-header${collapsed?' collapsed':''}" data-tag="${(tag||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" onclick="toggleGroupEl(this)"><span class="grp-chev"><i class="ti ti-chevron-down"></i></span>${tag}<span class="group-count">${filtered.length}</span></div>`;
     html+=`<div class="group-body${collapsed?' collapsed':''}">`+filtered.map(site=>renderSiteRow(site)).join('')+`</div>`;
   });
-  if(!html&&filterQuery)html='<div class="empty"><h3>Sin resultados</h3><p>Prueba con otro término.</p></div>';
+  if(!html&&(filterQuery||kindFilter!=='all'))html='<div class="empty"><h3>Sin resultados</h3><p>Prueba con otro término o cambia el filtro de tipo.</p></div>';
   const grid=document.getElementById('sitesGrid');
   grid.dataset.sort=sortBy;
   grid.innerHTML=html;
@@ -2489,6 +2527,31 @@ function sortSites(arr){
   return a;
 }
 
+// ─── Clase de servicio (icono, color y filtro) ─────────────────────
+const KINDS={
+  web:{icon:'ti-world',label:'Web',plural:'Webs'},
+  task:{icon:'ti-clock-check',label:'Tarea',plural:'Tareas'},
+  tcp:{icon:'ti-plug-connected',label:'Puerto TCP'},
+  ssl:{icon:'ti-certificate',label:'Certificado SSL'},
+  dns:{icon:'ti-sitemap',label:'DNS'},
+  other:{icon:'ti-dots',plural:'Otros'},
+};
+function siteKind(site){
+  if(isHeartbeat(site))return'task';
+  return/^(tcp|ssl|dns):/i.exec(site.url||'')?.[1].toLowerCase()||'web';
+}
+function kindIcon(site){const k=siteKind(site);return`<span class="kind-ico kind-${k}" title="${KINDS[k].label}" role="img" aria-label="${KINDS[k].label}"><i class="ti ${KINDS[k].icon}"></i></span>`;}
+const kindGroup=site=>{const k=siteKind(site);return k==='web'||k==='task'?k:'other';};
+let kindFilter=localStorage.getItem('sm_kind')||'all';
+function setKindFilter(k){kindFilter=k;localStorage.setItem('sm_kind',k);renderList();}
+function renderKindFilter(){
+  const n={web:0,task:0,other:0};sites.forEach(x=>n[kindGroup(x)]++);
+  const present=Object.keys(n).filter(k=>n[k]);
+  const el=document.getElementById('kindFilter');
+  if(kindFilter!=='all'&&!n[kindFilter])kindFilter='all'; // ya no queda ninguno de ese tipo
+  el.style.display=present.length>1?'':'none';
+  el.innerHTML=['all',...present].map(k=>`<button type="button" class="kind-btn ${k==='all'?'':'kind-'+k}" aria-pressed="${kindFilter===k}" onclick="setKindFilter('${k}')">${k==='all'?'Todos':`<i class="ti ${KINDS[k].icon}"></i>${KINDS[k].plural}`} <span class="n">${k==='all'?sites.length:n[k]}</span></button>`).join('');
+}
 function hbSummary(site,s){
   const every=`cada ${fmtSpan(site.checkInterval||86400)}`;
   if(s?.up===false&&s.error)return esc(s.error);
@@ -2534,13 +2597,14 @@ function renderSiteRow(site){
     <div class="dot ${dotCls}"></div>
     <div class="site-info">
       <div class="name-row">
+        ${kindIcon(site)}
         ${isHb?'':`<img class="fav-img" src="/api/sites/${site.id}/favicon" loading="lazy" onerror="this.style.display='none'" alt="">`}
         <span class="name">${site.name}</span>
         ${healthHtml}
         ${isHb?'':`<span class="trend-arrow ${trend}" title="Tendencia: ${trendTitle}">${trendArrow}</span>`}
       </div>
       <div class="url">${isHb?hbSummary(site,s):site.url}</div>
-      <div class="tags">${isHb?'<span class="tag"><i class="ti ti-heartbeat"></i> Tarea</span>':''}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
+      <div class="tags">${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
       ${sparkline(historyMap[site.id]||[])}
@@ -2589,6 +2653,7 @@ function editSite(id,e){
   document.getElementById('e-wh-type').value=wh.type||'discord';
   document.getElementById('e-wh-url').value=wh.url||'';
   document.getElementById('e-wh-tg-chatid').value=wh.telegramChatId||wh.chatId||'';
+  document.getElementById('e-ntfy-priority').value=site.ntfyPriority||'';
   toggleEditWhFields();
   // Content check
   const cc=site.contentCheck||{};
@@ -2638,9 +2703,12 @@ function toggleEditWhFields(){
   document.getElementById('e-wh-fields').style.display=on?'':'none';
   const isTg=document.getElementById('e-wh-type').value==='telegram';
   document.getElementById('e-wh-tg-field').style.display=(on&&isTg)?'':'none';
+  const type=on&&document.getElementById('e-wh-url').value.trim()?document.getElementById('e-wh-type').value:(serverCfg.webhook?.enabled?serverCfg.webhook.type:'');
+  document.getElementById('e-ntfy-section').style.display=type==='ntfy'?'':'none';
 }
 document.getElementById('e-wh-enabled').addEventListener('change',toggleEditWhFields);
 document.getElementById('e-wh-type').addEventListener('change',toggleEditWhFields);
+document.getElementById('e-wh-url').addEventListener('input',toggleEditWhFields);
 
 // Edit modal tags
 function renderEditTags(){
@@ -2710,6 +2778,7 @@ async function saveEditSite(){
       url:document.getElementById('e-wh-url').value.trim(),
       telegramChatId:document.getElementById('e-wh-tg-chatid').value.trim(),
     },
+    ntfyPriority:parseInt(document.getElementById('e-ntfy-priority').value)||null,
     maintenanceWindows:_editMaintWindows,
     maintenance:document.getElementById('e-maint-general').checked,
     contentCheck:{
@@ -2758,9 +2827,9 @@ function renderDetail(){
   const s=statusMap[currentId];const st=statsMap[currentId];const h=historyMap[currentId]||[];
 
   document.getElementById('d-name').textContent=site.name;
+  document.getElementById('d-name').insertAdjacentHTML('afterbegin',kindIcon(site)+' ');
   const isHb=isHeartbeat(site);
   document.getElementById('d-url').textContent=isHb?`Tarea · cada ${fmtSpan(site.checkInterval||86400)} · margen ${fmtSpan(site.graceSeconds??Math.round((site.checkInterval||86400)/2))}`:site.url;
-  // csvBtn href se actualiza en updateCsvLink() vía refreshRangeView()
   const isPaused=site.paused;
   const pauseBtn=document.getElementById('d-pauseBtn');
   pauseBtn.innerHTML=isPaused?'<i class="ti ti-player-play"></i> Reanudar':'<i class="ti ti-player-pause"></i> Pausar';

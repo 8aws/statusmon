@@ -335,7 +335,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
     <div class="d-actions">
       <button class="btn btn-sm" onclick="checkNowDetail()">↺ Comprobar</button>
       <button class="btn btn-sm" id="d-pauseBtn" onclick="togglePauseDetail()">⏸ Pausar</button>
-      <a class="btn btn-sm" id="d-csvBtn" href="#" target="_blank" style="text-decoration:none">↓ CSV</a>
+      <button class="btn btn-sm" id="d-csvBtn" onclick="exportCsv()">↓ CSV</button>
       <button class="btn btn-sm" style="background:var(--down2);border-color:var(--down);color:var(--down)" onclick="deleteDetail()">Eliminar</button>
     </div>
   </div>
@@ -663,6 +663,12 @@ window.addEventListener('online',()=>document.getElementById('offlineBanner').cl
 window.addEventListener('offline',()=>document.getElementById('offlineBanner').classList.add('show'));
 
 // ─── Auth ──────────────────────────────────────────────────────────
+async function exportCsv(){
+  const t=getToken();
+  const r=await fetch(`/api/history/${currentId}/csv`,{headers:t?{'Authorization':'Bearer '+t}:{}});
+  if(!r.ok)return alert('No se pudo exportar el CSV');
+  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=`statusmon-${currentId}.csv`;a.click();
+}
 function getToken(){ return localStorage.getItem('sm_token')||''; }
 function authHeaders(){ const t=getToken(); return t?{'Authorization':'Bearer '+t,'Content-Type':'application/json'}:{'Content-Type':'application/json'}; }
 
@@ -1015,7 +1021,6 @@ function renderDetail(){
 
   document.getElementById('d-name').textContent=site.name;
   document.getElementById('d-url').textContent=site.url;
-  document.getElementById('d-csvBtn').href=`/api/history/${currentId}/csv`;
   const isPaused=site.paused;
   const pauseBtn=document.getElementById('d-pauseBtn');
   pauseBtn.textContent=isPaused?'▶ Reanudar':'⏸ Pausar';

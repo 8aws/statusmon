@@ -5,6 +5,29 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
+## [5.9.0] — 2026-12-30
+
+### Security
+- **El historial en CSV pide iniciar sesión** — cualquiera podía descargar `/api/history/<id>/csv` sin contraseña. ⚠️ Si lo descargas con un script, añade el token de sesión.
+- **Las tareas nuevas nacen ocultas en `/status`** — su nombre revela qué copias o procesos hay. Las que ya existían no cambian; se pueden mostrar desde el editor.
+- **Lo oculto deja de asomar en público** — `/badge/…` encontraba también los servicios ocultos, y la lista pública de etiquetas incluía las suyas. ⚠️ Los badges de servicios ocultos pasan a «desconocido».
+- `/badge/…` escapa el nombre recibido en la URL, que se insertaba tal cual en la imagen.
+- El CSV neutraliza los textos que Excel interpretaría como fórmulas.
+
+### Added
+- **Icono y color por tipo de servicio** — web (azul), tarea (magenta) y TCP, SSL o DNS (gris), en el panel y en la página pública. Los colores no coinciden con los de estado.
+- **Filtro por tipo** — Webs, Tareas y Otros, con su número en el panel, que recuerda la elección. También en `/status`. Solo aparece si hay más de un tipo.
+- **Prioridad de ntfy elegible** — la de las caídas, de 1 a 5, en Ajustes → Notificaciones y por servicio en Avanzado. Los avisos menos graves nunca la superan.
+- **Colores originales** — nuevo preajuste en Apariencia para quitar el tema de la página pública.
+
+### Fixed
+- Guardar los ajustes ya no fija los colores claros en la página pública si no los has elegido. Si ya te pasó, usa «Colores originales».
+- Con fondo claro, la página pública adapta también bordes, etiquetas y textos secundarios, que quedaban oscuros.
+- En móvil, el selector de orden, los botones del detalle y la cabecera de la página pública ya no se salen de la pantalla.
+- El CSV respeta el periodo elegido en el detalle.
+
+---
+
 ## [5.8.1] — 2026-12-29
 
 ### Added
