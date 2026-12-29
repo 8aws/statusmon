@@ -321,7 +321,7 @@ async function loadStatus() {
 function render(data) {
   const entries = Object.values(data.status || {});
   const up = entries.filter(s => s.up && !s.maintenance);
-  const down = entries.filter(s => !s.up && !s.maintenance);   // mantenimiento no cuenta como incidencia
+  const down = entries.filter(s => s.up === false && !s.maintenance);   // mantenimiento no cuenta como incidencia
   const times = up.map(s => s.meanResponseTime).filter(Boolean);
   const avgTime = times.length ? Math.round(times.reduce((a,b)=>a+b,0)/times.length) : null;
 
@@ -351,7 +351,7 @@ function render(data) {
         <div class="inc-dot"></div>
         <div>
           <div class="inc-name">${s.name}</div>
-          <div class="inc-since">${s.url} · Detectado ${timeAgo(s.lastCheck)}</div>
+          <div class="inc-since">${s.type === 'heartbeat' ? 'Tarea programada' : s.url} · Detectado ${timeAgo(s.lastCheck)}</div>
         </div>
       </div>`).join('');
   } else {
@@ -385,7 +385,7 @@ function render(data) {
 
   // Sort: down first, then by name
   // Orden: incidencias reales primero, luego mantenimiento, luego operativos
-  const rank = s => s.maintenance ? 1 : (s.up ? 2 : 0);
+  const rank = s => s.maintenance ? 1 : (s.up === false ? 0 : 2);
   const sorted = [...entries].sort((a, b) => {
     const r = rank(a) - rank(b);
     return r !== 0 ? r : a.name.localeCompare(b.name);
@@ -393,23 +393,25 @@ function render(data) {
 
   document.getElementById('servicesList').innerHTML = sorted.map(s => {
     const isMaint = s.maintenance;
-    const cls = isMaint ? 'unknown' : s.up ? 'up' : 'down';
+    const isHb = s.type === 'heartbeat';
+    const cls = isMaint || s.up == null ? 'unknown' : s.up ? 'up' : 'down';
     const dotCls = cls;
     const tags = (s.tags || []).map(t => `<span class="s-tag">${t}</span>`).join('');
     return `<div class="service-card ${cls}">
       <div class="s-dot ${dotCls}"></div>
       <div class="s-info">
         <div class="name">${s.name}</div>
-        <div class="url">${s.url}</div>
+        <div class="url">${isHb ? 'Tarea programada' : s.url}</div>
         ${tags ? `<div class="tags">${tags}</div>` : ''}
       </div>
       <div class="s-metric">
-        <div class="val ${isMaint ? 'y' : s.up ? '' : 'r'}">${isMaint ? '<i class="ti ti-tool"></i> Mantenim.' : s.up ? 'OK' : 'CAÍDO'}</div>
+        <div class="val ${isMaint ? 'y' : s.up === false ? 'r' : ''}">${isMaint ? '<i class="ti ti-tool"></i> Mantenim.' : s.up == null ? 'Pendiente' : s.up ? 'OK' : 'CAÍDO'}</div>
         <div class="lbl">${timeAgo(s.lastCheck)}</div>
       </div>
       <div class="s-metric">
-        <div class="val ${rtCls(s.meanResponseTime)}">${fmt(s.meanResponseTime)}</div>
-        <div class="lbl">t. respuesta</div>
+        ${isHb ? `<div class="val">${s.lastPing ? timeAgo(s.lastPing) : '–'}</div>
+        <div class="lbl">último ping</div>` : `<div class="val ${rtCls(s.meanResponseTime)}">${fmt(s.meanResponseTime)}</div>
+        <div class="lbl">t. respuesta</div>`}
       </div>
       <div class="s-metric">
         <span class="uptime-pill ${uptimeCls(s.uptimePct)}">${fmtPct(s.uptimePct)}</span>

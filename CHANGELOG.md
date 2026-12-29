@@ -5,6 +5,30 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
+## [5.8.1] — 2026-12-29
+
+### Added
+- **Tipo «Tarea (heartbeat)» en el panel** — para vigilar copias de seguridad, cron y scripts: intervalo en minutos, horas o días (hasta 1 año), margen configurable antes de avisar y URL de ping lista para copiar, con ejemplos de `curl`.
+- **Fallo explícito** — `?status=fail&msg=…` avisa al momento con el mensaje del script, sin esperar a que venza el plazo.
+- **Ping por GET** además de POST.
+- **Webhook ntfy nativo** — título, prioridad (5 en caídas y SSL crítico, 4 en aviso SSL, 3 en recuperación) y etiquetas. La configuración actual de tipo «Genérico» sigue enviando exactamente el mismo JSON a la misma URL.
+
+### Changed
+- **Ajustes reorganizados** en Servidor, Notificaciones, Datos, Sistema, Red y Apariencia: desaparece «General», Correo se integra en Notificaciones y las copias tienen su pestaña Datos, con «Crear backup ahora».
+- **La URL de ping usa un token secreto** en lugar del id del monitor, que es público en `/api/status/public`. ⚠️ Las URLs `/api/heartbeat/<id>/ping` dejan de funcionar: copia la nueva desde el editor. El token se puede regenerar.
+- Los heartbeats se evalúan **cada minuto** y avisan en cuanto vence el plazo; antes una tarea diaria fallida podía tardar días en avisar. Su historial guarda una entrada por señal, así que el uptime refleja ejecuciones correctas.
+
+### Fixed
+- **Falsa caída de heartbeats al reiniciar** — el último ping se guarda en `heartbeats.json`. Una tarea nueva, reanudada o cuyo plazo venció con StatusMon apagado queda «Pendiente» en vez de caída.
+- El aviso de «recuperado» de un heartbeat sale al recibir el ping, también si la caída fue anterior a un reinicio.
+- **El webhook global usa su propio tipo en todos los sitios** — en los sitios editados alguna vez desde el panel se enviaba en formato Discord aunque su webhook propio estuviera desactivado.
+- El Chat ID de Telegram propio de un sitio ya se aplica.
+- Los ajustes guardados en los primeros segundos tras arrancar ya no se pierden al detectar el continente.
+- Los webhooks tienen un límite de 10 s y registran las respuestas de error.
+- Los mensajes de error se escapan en el panel, y Esc cierra «Nuevo servicio».
+
+---
+
 ## [5.8.0] — 2026-06-28
 
 Revisión integral de la interfaz (legibilidad, eficiencia de información y elegancia), validada en preview en vivo.

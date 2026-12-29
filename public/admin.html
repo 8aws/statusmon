@@ -106,6 +106,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
 .dot.up{background:var(--up);box-shadow:0 0 6px var(--up)}.dot.down{background:var(--down);box-shadow:0 0 6px var(--down);animation:pulse 1.5s infinite}.dot.paused{background:var(--muted)}.dot.degraded{background:var(--warn);box-shadow:0 0 6px var(--warn);animation:pulse 2.5s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.site-info{min-width:0}
 .site-info .name{font-family:var(--sans);font-weight:600;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
 .site-info .url{font-size:10px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .site-info .tags{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
@@ -264,6 +265,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .settings-section-title.collapsible:hover{color:var(--text)}
 .settings-section-title .sec-chev{transition:transform .15s;font-size:12px}
 .settings-section-title.collapsible.collapsed .sec-chev{transform:rotate(-90deg)}
+.is-hb .no-hb,.is-hb #rtChart,.is-hb .chart-legend,.is-hb .pct-grid,.is-hb #d-row1,.is-hb #d-row2,.is-hb #d-row3{display:none!important}
 .setting-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--faint);gap:12px}
 .setting-row:last-child{border-bottom:none}
 .setting-label{font-size:12px;color:var(--text)}
@@ -629,7 +631,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
   <div class="sg sg-4" id="d-uptimeRow" style="margin-bottom:16px"></div>
   <div class="chart-card">
     <div class="chart-title">
-      <span>Tiempo de respuesta &amp; TTFB</span>
+      <span id="d-chartTitle">Tiempo de respuesta &amp; TTFB</span>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
         <div class="range-btns">
           <button class="range-btn" onclick="setRange(3600000)" id="rb-1h">1h</button>
@@ -657,9 +659,9 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
       <div class="leg"><div class="leg-dot" style="background:var(--down)"></div>Caída</div>
     </div>
   </div>
-  <div style="margin-bottom:6px;font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em">Percentiles — Tiempo total</div>
+  <div style="margin-bottom:6px;font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em" class="no-hb">Percentiles — Tiempo total</div>
   <div class="pct-grid" id="d-pctTotal" style="margin-bottom:12px"></div>
-  <div style="margin-bottom:6px;font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em">Percentiles — TTFB</div>
+  <div style="margin-bottom:6px;font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em" class="no-hb">Percentiles — TTFB</div>
   <div class="pct-grid" id="d-pctTtfb" style="margin-bottom:16px"></div>
   <div class="sg sg-2" id="d-row1" style="margin-bottom:8px"></div>
   <div class="sg sg-2" id="d-row2" style="margin-bottom:8px"></div>
@@ -833,12 +835,14 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
               <option value="discord">Discord</option>
               <option value="slack">Slack</option>
               <option value="telegram">Telegram</option>
+              <option value="ntfy">ntfy</option>
               <option value="generic">Genérico</option>
             </select>
           </div>
           <div class="field" style="margin-top:8px">
             <label for="cfg-wh-url">URL del webhook (o Bot Token para Telegram)</label>
             <input class="setting-input full" type="text" id="cfg-wh-url" placeholder="https://...">
+            <small id="cfg-wh-ntfy-hint" style="display:none;color:var(--muted);font-size:12px;margin-top:4px">URL completa del tema, p. ej. https://ntfy.sh/mi-tema. Si está protegido, añade <code>?auth=…</code>. Título, prioridad (5 en caídas) y etiquetas se ponen solos.</small>
           </div>
           <div class="field" id="tg-chatid-field" style="display:none">
             <label for="cfg-tg-chatid">Telegram Chat ID</label>
@@ -1193,14 +1197,33 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
         <option value="http">HTTP / HTTPS</option>
         <option value="tcp">TCP Port</option>
         <option value="ssl">Monitor SSL</option>
+        <option value="heartbeat">Tarea (heartbeat)</option>
       </select>
     </div>
-    <div class="field">
+      <div id="newHbFields" style="display:none">
+        <div class="field">
+          <label for="newEvery">Se ejecuta cada</label>
+          <div style="display:flex;gap:6px">
+            <input id="newEvery" type="number" min="0" step="any" placeholder="1" style="flex:1;min-width:0">
+            <select id="newEveryUnit" aria-label="Unidad" style="width:110px;padding:7px 10px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px"><option value="60">minutos</option><option value="3600">horas</option><option value="86400">días</option></select>
+          </div>
+          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">Por ejemplo, 1 día para una copia diaria o 7 días para una semanal.</small>
+        </div>
+        <div class="field">
+          <label for="newGrace">Margen antes de avisar</label>
+          <div style="display:flex;gap:6px">
+            <input id="newGrace" type="number" min="0" step="any" placeholder="50 % del intervalo" style="flex:1;min-width:0">
+            <select id="newGraceUnit" aria-label="Unidad" style="width:110px;padding:7px 10px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px"><option value="60">minutos</option><option value="3600">horas</option><option value="86400">días</option></select>
+          </div>
+          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">Retraso que se admite. Vacío = la mitad del intervalo.</small>
+        </div>
+      </div>
+    <div class="field" id="newUrlField">
       <label id="newUrlLabel">URL</label>
       <input id="newUrl" placeholder="https://miapp.ejemplo.com">
       <small id="newUrlHint" style="color:var(--muted);font-size:12px;margin-top:4px;display:block"></small>
     </div>
-    <div class="field"><label for="newTimeout">Timeout (ms)</label><input id="newTimeout" type="number" value="10000"></div>
+    <div class="field" id="newTimeoutField"><label for="newTimeout">Timeout (ms)</label><input id="newTimeout" type="number" value="10000"></div>
     <div class="field">
       <label>Etiquetas (Enter para añadir)</label>
       <div class="tags-input" id="tagsInput" onclick="document.getElementById('tagField').focus()">
@@ -1232,20 +1255,42 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           <option value="http">HTTP / HTTPS</option>
           <option value="tcp">TCP Port</option>
           <option value="ssl">Monitor SSL</option>
+          <option value="heartbeat">Tarea (heartbeat)</option>
         </select>
       </div>
-      <div class="field">
+      <div id="eHbFields" style="display:none">
+        <div class="field">
+          <label for="eEvery">Se ejecuta cada</label>
+          <div style="display:flex;gap:6px">
+            <input id="eEvery" type="number" min="0" step="any" placeholder="1" style="flex:1;min-width:0">
+            <select id="eEveryUnit" aria-label="Unidad" style="width:110px;padding:7px 10px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px"><option value="60">minutos</option><option value="3600">horas</option><option value="86400">días</option></select>
+          </div>
+          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">Por ejemplo, 1 día para una copia diaria o 7 días para una semanal.</small>
+        </div>
+        <div class="field">
+          <label for="eGrace">Margen antes de avisar</label>
+          <div style="display:flex;gap:6px">
+            <input id="eGrace" type="number" min="0" step="any" placeholder="50 % del intervalo" style="flex:1;min-width:0">
+            <select id="eGraceUnit" aria-label="Unidad" style="width:110px;padding:7px 10px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px"><option value="60">minutos</option><option value="3600">horas</option><option value="86400">días</option></select>
+          </div>
+          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">Retraso que se admite. Vacío = la mitad del intervalo.</small>
+        </div>
+      </div>
+      <div class="field" id="e-url-field">
         <label id="e-url-label">URL</label>
         <input id="e-url" placeholder="https://miapp.ejemplo.com">
         <small id="e-url-hint" style="color:var(--muted);font-size:12px;margin-top:4px;display:block"></small>
       </div>
-      <div class="field"><label for="e-timeout">Timeout (ms)</label><input id="e-timeout" type="number" value="10000"></div>
+      <div class="field" id="e-timeout-field"><label for="e-timeout">Timeout (ms)</label><input id="e-timeout" type="number" value="10000"></div>
       <div class="field" id="e-heartbeat-ping-row" style="display:none">
-        <label>URL de ping (heartbeat)</label>
+        <label>URL de ping</label>
         <div style="display:flex;gap:6px;align-items:center">
-          <code id="e-heartbeat-ping-url" style="font-size:10px;color:var(--muted);word-break:break-all;flex:1"></code>
+          <code id="e-heartbeat-ping-url" style="font-size:11px;color:var(--text);word-break:break-all;flex:1"></code>
           <button type="button" class="btn btn-sm" onclick="copyHeartbeatUrl(_editId)" style="flex-shrink:0">Copiar</button>
+          <button type="button" class="btn btn-sm" onclick="rotatePingToken(_editId)" style="flex-shrink:0" title="Genera una URL nueva y anula esta">Regenerar</button>
         </div>
+        <small style="color:var(--muted);font-size:12px;margin-top:6px;display:block">Es secreta: quien la tenga puede dar la tarea por hecha. Llámala al terminar (GET o POST):</small>
+        <code id="e-heartbeat-example" style="display:block;font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-all;background:var(--faint);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:6px"></code>
       </div>
       <div class="field">
         <label>Etiquetas (Enter para añadir)</label>
@@ -1264,7 +1309,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
     </div>
     <!-- Advanced tab -->
     <div id="etab-adv" class="tab-panel">
-      <div class="settings-section">
+      <div class="settings-section" id="e-interval-section">
         <div class="settings-section-title">Intervalo de check</div>
         <div class="setting-row">
           <label for="e-interval"><div class="setting-label">Intervalo específico</div><div class="setting-sub">Vacío = usar el intervalo global</div></label>
@@ -1287,6 +1332,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
               <option value="discord">Discord</option>
               <option value="slack">Slack</option>
               <option value="telegram">Telegram</option>
+              <option value="ntfy">ntfy</option>
               <option value="generic">Genérico</option>
             </select>
           </div>
@@ -1294,7 +1340,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           <div class="field" id="e-wh-tg-field" style="display:none"><label>Telegram Chat ID</label><input id="e-wh-tg-chatid" class="setting-input full" placeholder="-100123456789"></div>
         </div>
       </div>
-      <div class="settings-section">
+      <div class="settings-section" id="e-cc-section">
         <div class="settings-section-title">Verificación de contenido</div>
         <div class="setting-row">
           <div><div class="setting-label">Verificar contenido de respuesta</div><div class="setting-sub">Si el texto no aparece en la respuesta, se marca como caído</div></div>
@@ -1443,7 +1489,7 @@ async function openSettings(){
   document.getElementById('cfg-wh-type').value=serverCfg.webhook?.type||'discord';
   document.getElementById('cfg-wh-url').value=serverCfg.webhook?.url||'';
   document.getElementById('cfg-tg-chatid').value=serverCfg.webhook?.telegramChatId||'';
-  document.getElementById('tg-chatid-field').style.display=serverCfg.webhook?.type==='telegram'?'block':'none';
+  updateWhTypeFields();
   // Correo tab
   const sm = serverCfg.smtp||{};
   document.getElementById('cfg-mail-enabled').checked = sm.enabled||false;
@@ -1758,7 +1804,12 @@ function closeSettings(){
   document.getElementById('settingsOverlay').classList.remove('open');
 }
 document.getElementById('settingsOverlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeSettings();});
-document.getElementById('cfg-wh-type').addEventListener('change',e=>{document.getElementById('tg-chatid-field').style.display=e.target.value==='telegram'?'block':'none';});
+function updateWhTypeFields(){
+  const t=document.getElementById('cfg-wh-type').value;
+  document.getElementById('tg-chatid-field').style.display=t==='telegram'?'block':'none';
+  document.getElementById('cfg-wh-ntfy-hint').style.display=t==='ntfy'?'block':'none';
+}
+document.getElementById('cfg-wh-type').addEventListener('change',updateWhTypeFields);
 
 async function saveSettings(){
   const btn = document.getElementById('btn-save-settings');
@@ -2027,7 +2078,7 @@ function renderRangeTable(h){
     <td class="${rtCls(e.responseTime,e.up)}" style="font-weight:600">${e.up?fmt(e.responseTime):'–'}</td>
     <td style="color:var(--accent)">${e.ttfb?fmt(e.ttfb):'–'}</td>
     <td style="color:var(--muted)">${fmtBytes(e.bodySize)}</td>
-    <td style="color:var(--down);font-size:10px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.error||''}</td>
+    <td style="color:var(--down);font-size:10px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(e.error)}">${esc(e.error)}</td>
   </tr>`).join('');
   if(moreEl){
     if(total>HIST_PAGE&&!_histShowAll){moreEl.style.display='';moreEl.textContent=`Ver todas (${total}) ↓`;}
@@ -2049,7 +2100,7 @@ let refreshing=false;
 
 // ─── Helpers ───────────────────────────────────────────────────────
 function fmtDuration(sec){if(sec<60)return sec+'s';if(sec<3600)return Math.round(sec/60)+'min';return(sec/3600).toFixed(1)+'h';}
-const timeAgo=ts=>{const s=Math.round((Date.now()-ts)/1000);if(s<60)return`hace ${s}s`;if(s<3600)return`hace ${Math.round(s/60)}min`;return`hace ${Math.round(s/3600)}h`;};let _lastCheckedTs=0;
+const timeAgo=ts=>{const s=Math.max(0,Math.round((Date.now()-ts)/1000));if(s<60)return`hace ${s}s`;if(s<3600)return`hace ${Math.round(s/60)}min`;if(s<172800)return`hace ${Math.round(s/3600)}h`;return`hace ${Math.round(s/86400)}d`;};let _lastCheckedTs=0;
 const fmt=ms=>ms==null?'–':ms<1000?ms+' ms':(ms/1000).toFixed(2)+' s';
 const fmtPct=v=>v==null?'–':v.toFixed(2)+'%';
 const fmtBytes=b=>{if(!b)return'–';if(b<1024)return b+'B';if(b<1048576)return(b/1024).toFixed(1)+'KB';return(b/1048576).toFixed(2)+'MB';};
@@ -2076,6 +2127,7 @@ async function showDetail(id){
   document.getElementById('listView').style.display='none';
   document.getElementById('detailView').style.display='block';
   if(!historyMap[id]||!statsMap[id])await fetchSiteData(id);
+  if(isHeartbeat(sites.find(s=>s.id===id)))setRange(null); // una tarea semanal no tiene señales en 24 h
   renderDetail();
 }
 
@@ -2090,10 +2142,48 @@ function updateUrlHint(){
   const h=URL_HINTS[type]||URL_HINTS.http;
   document.getElementById('newUrl').placeholder=h.placeholder;
   document.getElementById('newUrlHint').textContent=h.hint;
+  const isHb=type==='heartbeat';
+  toggleCollapse('newHbFields',isHb);toggleCollapse('newUrlField',!isHb);toggleCollapse('newTimeoutField',!isHb);
+}
+// ─── Tareas (heartbeat) ────────────────────────────────────────────
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isHeartbeat=site=>!!site&&(site.type==='heartbeat'||/^heartbeat:/i.test(site.url||''));
+function fmtSpan(sec){
+  if(sec%86400===0&&sec>0){const d=sec/86400;return d+(d===1?' día':' días');}
+  if(sec%3600===0&&sec>0)return sec/3600+' h';
+  return Math.round(sec/60)+' min';
+}
+function setSpan(id,sec,defUnit){
+  const unit=sec>0?(sec%86400===0?86400:sec%3600===0?3600:60):defUnit;
+  document.getElementById(id+'Unit').value=unit;
+  document.getElementById(id).value=sec==null?'':+(sec/unit).toFixed(2);
+}
+function getSpan(id){
+  const v=parseFloat(document.getElementById(id).value);
+  return Number.isFinite(v)&&v>=0?Math.round(v*document.getElementById(id+'Unit').value):null;
+}
+function pingUrl(site){return`${location.origin}/api/heartbeat/${site.pingToken}/ping`;}
+function renderPingBox(site){
+  const show=isHeartbeat(site)&&!!site.pingToken&&document.getElementById('e-type').value==='heartbeat';
+  toggleCollapse('e-heartbeat-ping-row',show);
+  if(!show)return;
+  const u=pingUrl(site);
+  document.getElementById('e-heartbeat-ping-url').textContent=u;
+  document.getElementById('e-heartbeat-example').textContent=`# Terminó bien\ncurl -fsS --retry 5 "${u}"\n# Falló, con mensaje\ncurl -fsS --retry 5 -G "${u}" -d status=fail --data-urlencode "msg=sin espacio"`;
+}
+async function rotatePingToken(id){
+  if(!id||!confirm('¿Generar una URL nueva? La actual dejará de funcionar y tendrás que cambiarla en tus scripts.'))return;
+  const r=await apiFetch(`/api/sites/${id}/ping-token`,{method:'POST'});
+  const d=await r.json();
+  const site=sites.find(x=>x.id===id);
+  if(!r.ok||!site){showToast('No se pudo regenerar la URL','error');return;}
+  site.pingToken=d.pingToken;renderPingBox(site);
+  showToast('URL de ping nueva generada','ok');
 }
 function openModal(){
   pendingTags=[];renderTagChips();
   document.getElementById('newType').value='http';
+  setSpan('newEvery',86400,86400);setSpan('newGrace',null,3600);
   updateUrlHint();
   document.getElementById('modalBg').classList.add('open');
   setTimeout(()=>document.getElementById('newName').focus(),50);
@@ -2106,17 +2196,25 @@ async function addSite(){
   let url=document.getElementById('newUrl').value.trim();
   const type=document.getElementById('newType').value;
   const timeout=parseInt(document.getElementById('newTimeout').value)||serverCfg.defaultTimeout||10000;
-  if(!name||!url)return alert('Nombre y URL son obligatorios');
+  const isHb=type==='heartbeat';
+  const every=getSpan('newEvery');
+  if(!name||(!url&&!isHb))return alert(isHb?'El nombre es obligatorio':'Nombre y URL son obligatorios');
+  if(isHb&&!(every>=60))return alert('Indica cada cuánto se ejecuta la tarea (mínimo 1 minuto)');
   // Auto-prefix URL if user typed a plain hostname/URL without scheme for tcp/ssl
   if(type==='tcp'&&!url.startsWith('tcp://'))url='tcp://'+url.replace(/^https?:\/\//,'');
   if(type==='ssl'&&!url.startsWith('ssl://'))url='ssl://'+url.replace(/^https?:\/\//,'');
   // Capture any remaining tag in field
   const tagField=document.getElementById('tagField');
   if(tagField.value.trim()){pendingTags.push(tagField.value.trim());tagField.value='';}
-  await fetch('/api/sites',{method:'POST',headers:authHeaders(),body:JSON.stringify({name,url,timeout,tags:pendingTags})});
+  const body={name,type,timeout,tags:pendingTags};
+  if(isHb)Object.assign(body,{checkInterval:every,graceSeconds:getSpan('newGrace')});else body.url=url;
+  const res=await apiFetch('/api/sites',{method:'POST',headers:authHeaders(),body:JSON.stringify(body)});
+  const created=await res.json().catch(()=>({}));
+  if(!res.ok)return alert(created.error||'No se pudo crear el servicio');
   document.getElementById('newName').value='';document.getElementById('newUrl').value='';
   pendingTags=[];renderTagChips();
   closeModal();await fetchAll();
+  if(isHb&&created.id)editSite(created.id); // enseña la URL de ping, que es el siguiente paso
 }
 
 async function deleteSite(id,e){e.stopPropagation();if(!confirm('¿Eliminar?'))return;await apiFetch(`/api/sites/${id}`,{method:'DELETE'});await fetchAll();}
@@ -2238,15 +2336,15 @@ function renderNas(){
 // ─── Sparkline ─────────────────────────────────────────────────────
 function sparkline(h){
   const data=h.slice(-18);if(!data.length)return'';
-  const times=data.filter(e=>e.up).map(e=>e.responseTime).sort((a,b)=>a-b);
+  const times=data.filter(e=>e.up&&e.responseTime!=null).map(e=>e.responseTime).sort((a,b)=>a-b);
   const p95=times.length?times[Math.floor(times.length*0.95)]:1;
   const max=Math.max(p95,1);
-  return'<div class="sparkline">'+data.map(e=>{const bh=e.up?Math.max(3,Math.round(e.responseTime/max*22)):22;return`<div class="sp-bar ${e.up?'up':'down'}" style="height:${bh}px" title="${fmtDate(e.ts)}: ${e.up?fmt(e.responseTime):'CAÍDO'}"></div>`;}).join('')+'</div>';
+  return'<div class="sparkline">'+data.map(e=>{const bh=e.up?(e.responseTime==null?12:Math.max(3,Math.round(e.responseTime/max*22))):22;return`<div class="sp-bar ${e.up?'up':'down'}" style="height:${bh}px" title="${fmtDate(e.ts)}: ${e.up?(e.responseTime==null?'OK':fmt(e.responseTime)):'CAÍDO'}"></div>`;}).join('')+'</div>';
 }
 function uptime24BarHtml(h){
   if(!h||!h.length)return'';
   const data=h.slice(-32);
-  return data.map(e=>`<div class="ub-seg ${e.up?'up':'down'}" title="${fmtDate(e.ts)}: ${e.up?fmt(e.responseTime):'CAÍDO'}"></div>`).join('');
+  return data.map(e=>`<div class="ub-seg ${e.up?'up':'down'}" title="${fmtDate(e.ts)}: ${e.up?(e.responseTime==null?'OK':fmt(e.responseTime)):'CAÍDO'}"></div>`).join('');
 }
 function computeHealth(site,s,st){
   if(site.paused)return null;
@@ -2333,7 +2431,7 @@ async function reorderSites(fromId,toId){
 // ─── List render ───────────────────────────────────────────────────
 function renderList(){
   let up=0,down=0,paused=0,ttfbs=[];
-  Object.values(statusMap).forEach(s=>{if(s.paused)paused++;else if(s.up){up++;if(s.ttfb)ttfbs.push(s.ttfb);}else down++;});
+  Object.values(statusMap).forEach(s=>{if(s.paused)paused++;else if(s.up){up++;if(s.ttfb)ttfbs.push(s.ttfb);}else if(s.up===false)down++;});
   const avgTtfb=ttfbs.length?Math.round(ttfbs.reduce((a,b)=>a+b,0)/ttfbs.length):null;
   document.getElementById('s-total').textContent=sites.length;
   document.getElementById('s-up').textContent=up;
@@ -2391,6 +2489,12 @@ function sortSites(arr){
   return a;
 }
 
+function hbSummary(site,s){
+  const every=`cada ${fmtSpan(site.checkInterval||86400)}`;
+  if(s?.up===false&&s.error)return esc(s.error);
+  if(s?.pending)return`${every} · esperando ${s.lastPing?'el próximo':'el primer'} ping`;
+  return every+(s?.message?` · ${esc(s.message)}`:'');
+}
 function renderSiteRow(site){
   const s=statusMap[site.id];const st=statsMap[site.id];
   const isPaused=site.paused;
@@ -2400,6 +2504,8 @@ function renderSiteRow(site){
   const cls=isPaused?'is-paused':isUp==null?'is-unknown':isDegraded?'is-degraded':isUp?'is-up':'is-down';
   const dotCls=isPaused?'paused':isUp==null?'':isDegraded?'degraded':isUp?'up':'down';
   const rt=s?.responseTime??null;const ttfb=s?.ttfb??null;
+  const isHb=isHeartbeat(site);
+  const hbState=isPaused?'–':isUp==null?'Pendiente':isUp?'OK':'CAÍDO';
   const upPct=st?.uptime24h??st?.uptimePct??null;
   const ssl=st?.lastSsl??s?.ssl??null;
   const stack=st?.lastStack??s?.stack??null;
@@ -2428,20 +2534,21 @@ function renderSiteRow(site){
     <div class="dot ${dotCls}"></div>
     <div class="site-info">
       <div class="name-row">
-        <img class="fav-img" src="/api/sites/${site.id}/favicon" loading="lazy" onerror="this.style.display='none'" alt="">
+        ${isHb?'':`<img class="fav-img" src="/api/sites/${site.id}/favicon" loading="lazy" onerror="this.style.display='none'" alt="">`}
         <span class="name">${site.name}</span>
         ${healthHtml}
-        <span class="trend-arrow ${trend}" title="Tendencia: ${trendTitle}">${trendArrow}</span>
+        ${isHb?'':`<span class="trend-arrow ${trend}" title="Tendencia: ${trendTitle}">${trendArrow}</span>`}
       </div>
-      <div class="url">${site.url}</div>
-      <div class="tags">${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
+      <div class="url">${isHb?hbSummary(site,s):site.url}</div>
+      <div class="tags">${isHb?'<span class="tag"><i class="ti ti-heartbeat"></i> Tarea</span>':''}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
       ${sparkline(historyMap[site.id]||[])}
       <div class="uptime24-bar">${uptime24BarHtml(historyMap[site.id]||[])}</div>
     </div>
-    <div class="col-c"><div class="m-val ${rtCls(rt,isUp)}">${isPaused?'–':isUp===false&&!rt?'CAÍDO':fmt(rt)}</div><div class="m-lbl">total</div></div>
-    <div class="col-c"><div class="m-val ${rtCls(ttfb,isUp)}">${ttfb?fmt(ttfb):'–'}${baselineDot}</div><div class="m-lbl">ttfb${baselineWarn?'<span style="color:var(--warn)"> ▲</span>':''}</div></div>
+    ${isHb?`<div class="col-c"><div class="m-val ${isUp?'fast':isUp===false?'dead':''}">${hbState}</div><div class="m-lbl">estado</div></div>
+    <div class="col-c"><div class="m-val">${s?.lastPing?timeAgo(s.lastPing):'–'}</div><div class="m-lbl">último ping</div></div>`:`<div class="col-c"><div class="m-val ${rtCls(rt,isUp)}">${isPaused?'–':isUp===false&&!rt?'CAÍDO':fmt(rt)}</div><div class="m-lbl">total</div></div>
+    <div class="col-c"><div class="m-val ${rtCls(ttfb,isUp)}">${ttfb?fmt(ttfb):'–'}${baselineDot}</div><div class="m-lbl">ttfb${baselineWarn?'<span style="color:var(--warn)"> ▲</span>':''}</div></div>`}
     <div class="col-c"><span class="uptime-pill ${uptimeCls(upPct)}">${fmtPct(upPct)}</span><div class="m-lbl">24h</div></div>
     <div class="row-actions" onclick="event.stopPropagation()">
       <button class="icon-btn" onclick="editSite('${site.id}',event)" title="Editar (pausar y mantenimiento dentro)"><i class="ti ti-pencil"></i></button>
@@ -2457,7 +2564,7 @@ let _editTags=[];
 let _editMaintWindows=[];
 
 function editSite(id,e){
-  e.stopPropagation();
+  e?.stopPropagation();
   const site=sites.find(s=>s.id===id);
   if(!site)return;
   _editId=id;
@@ -2465,7 +2572,10 @@ function editSite(id,e){
   _editMaintWindows=JSON.parse(JSON.stringify(site.maintenanceWindows||[]));
   // Basic tab
   document.getElementById('e-name').value=site.name||'';
-  document.getElementById('e-type').value=site.type||'http';
+  const urlType=/^(tcp|ssl):/i.exec(site.url||'')?.[1].toLowerCase(); // sitios antiguos sin tipo guardado
+  document.getElementById('e-type').value=isHeartbeat(site)?'heartbeat':(urlType||site.type||'http');
+  setSpan('eEvery',isHeartbeat(site)?(site.checkInterval||86400):86400,86400);
+  setSpan('eGrace',isHeartbeat(site)?(site.graceSeconds??null):null,3600);
   document.getElementById('e-url').value=site.url||'';
   document.getElementById('e-timeout').value=site.timeout||10000;
   document.getElementById('e-public').checked=site.public!==false;
@@ -2473,12 +2583,12 @@ function editSite(id,e){
   updateEditUrlHint();
   renderEditTags();
   // Advanced tab
-  document.getElementById('e-interval').value=site.checkInterval||'';
+  document.getElementById('e-interval').value=isHeartbeat(site)?'':(site.checkInterval||'');
   const wh=site.webhook||{};
   document.getElementById('e-wh-enabled').checked=!!wh.enabled;
   document.getElementById('e-wh-type').value=wh.type||'discord';
   document.getElementById('e-wh-url').value=wh.url||'';
-  document.getElementById('e-wh-tg-chatid').value=wh.chatId||'';
+  document.getElementById('e-wh-tg-chatid').value=wh.telegramChatId||wh.chatId||'';
   toggleEditWhFields();
   // Content check
   const cc=site.contentCheck||{};
@@ -2488,13 +2598,6 @@ function editSite(id,e){
   // Maintenance tab
   document.getElementById('e-maint-general').checked=!!site.maintenance;
   renderMaintWindows();
-  // Botón copiar URL ping para heartbeat
-  const hbRow = document.getElementById('e-heartbeat-ping-row');
-  if (hbRow) {
-    const isHb = (site.type === 'heartbeat') || (site.url && site.url.startsWith('heartbeat:'));
-    hbRow.style.display = isHb ? '' : 'none';
-    if (isHb) document.getElementById('e-heartbeat-ping-url').textContent = `${location.origin}/api/heartbeat/${site.id}/ping`;
-  }
   // Switch to basic tab and open
   switchEditTab('basic');
   document.getElementById('editModalBg').classList.add('open');
@@ -2520,6 +2623,14 @@ function updateEditUrlHint(){
   if(t==='tcp'){lbl.textContent='Host:Puerto';hint.textContent='Ejemplo: db.host.com:5432';}
   else if(t==='ssl'){lbl.textContent='Dominio';hint.textContent='Sólo el dominio, sin https://';}
   else{lbl.textContent='URL';hint.textContent='';}
+  const isHb=t==='heartbeat';
+  toggleCollapse('eHbFields',isHb);
+  ['e-url-field','e-timeout-field','e-interval-section','e-cc-section'].forEach(id=>toggleCollapse(id,!isHb));
+  const site=sites.find(s=>s.id===_editId);
+  renderPingBox(site);
+  // Al pasar una tarea a otro tipo, su URL interna no sirve
+  const urlEl=document.getElementById('e-url');
+  if(!isHb&&/^heartbeat:/i.test(urlEl.value))urlEl.value='';
 }
 
 function toggleEditWhFields(){
@@ -2597,7 +2708,7 @@ async function saveEditSite(){
       enabled:whEnabled,
       type:document.getElementById('e-wh-type').value,
       url:document.getElementById('e-wh-url').value.trim(),
-      chatId:document.getElementById('e-wh-tg-chatid').value.trim(),
+      telegramChatId:document.getElementById('e-wh-tg-chatid').value.trim(),
     },
     maintenanceWindows:_editMaintWindows,
     maintenance:document.getElementById('e-maint-general').checked,
@@ -2606,8 +2717,14 @@ async function saveEditSite(){
       text:document.getElementById('e-cc-text').value.trim(),
     },
   };
-  if(!payload.name||!payload.url){alert('El nombre y la URL son obligatorios.');return;}
-  await apiFetch(`/api/sites/${_editId}`,{method:'PUT',headers:authHeaders(),body:JSON.stringify(payload)});
+  if(payload.type==='heartbeat'){
+    delete payload.url;delete payload.contentCheck;
+    payload.checkInterval=getSpan('eEvery');payload.graceSeconds=getSpan('eGrace');
+    if(!(payload.checkInterval>=60)){alert('Indica cada cuánto se ejecuta la tarea (mínimo 1 minuto).');return;}
+  }
+  if(!payload.name||(!payload.url&&payload.type!=='heartbeat')){alert('El nombre y la URL son obligatorios.');return;}
+  const res=await apiFetch(`/api/sites/${_editId}`,{method:'PUT',headers:authHeaders(),body:JSON.stringify(payload)});
+  if(!res.ok){const d=await res.json().catch(()=>({}));alert(d.error||'No se pudo guardar');return;}
   closeEditModal();
   await fetchAll();
 }
@@ -2641,7 +2758,8 @@ function renderDetail(){
   const s=statusMap[currentId];const st=statsMap[currentId];const h=historyMap[currentId]||[];
 
   document.getElementById('d-name').textContent=site.name;
-  document.getElementById('d-url').textContent=site.url;
+  const isHb=isHeartbeat(site);
+  document.getElementById('d-url').textContent=isHb?`Tarea · cada ${fmtSpan(site.checkInterval||86400)} · margen ${fmtSpan(site.graceSeconds??Math.round((site.checkInterval||86400)/2))}`:site.url;
   // csvBtn href se actualiza en updateCsvLink() vía refreshRangeView()
   const isPaused=site.paused;
   const pauseBtn=document.getElementById('d-pauseBtn');
@@ -2651,9 +2769,9 @@ function renderDetail(){
   const isDeg=s?.up&&s?.degraded;
   const isMaint=site.maintenance||s?.maintenance;
   dot.className='dot '+(isPaused?'paused':isMaint?'degraded':isDeg?'degraded':s?.up?'up':s?.up===false?'down':'');
-  document.getElementById('d-statusText').innerHTML=isPaused?'Pausado':isMaint?'<i class="ti ti-tool"></i> Mantenimiento':isDeg?'Degradado':s?.up?'Operativo':s?.up===false?'CAÍDO':'–';
+  document.getElementById('d-statusText').innerHTML=isPaused?'Pausado':isMaint?'<i class="ti ti-tool"></i> Mantenimiento':isDeg?'Degradado':s?.up?'Operativo':s?.up===false?'CAÍDO':s?.pending?'Pendiente':'–';
   document.getElementById('d-statusText').style.color=isPaused?'var(--muted)':isMaint?'var(--warn)':isDeg?'var(--warn)':s?.up?'var(--up)':s?.up===false?'var(--down)':'var(--muted)';
-  document.getElementById('d-code').textContent=s?.protocolWarning?`⚠ ${s.protocolWarning}`:s?.statusCode?`HTTP ${s.statusCode}`:s?.error||'';
+  document.getElementById('d-code').textContent=s?.protocolWarning?`⚠ ${s.protocolWarning}`:s?.statusCode?`HTTP ${s.statusCode}`:s?.error||(isHb?(s?.lastPing?`Último ping ${timeAgo(s.lastPing)}${s.message?' · '+s.message:''}`:'Esperando el primer ping'):'');
   document.getElementById('d-code').style.color=s?.protocolWarning?'var(--warn)':'';
 
   document.getElementById('d-uptimeRow').innerHTML=`
@@ -2726,13 +2844,16 @@ function renderDetail(){
     </div>`;
 
   const codeHtml=st?.codeDist?Object.entries(st.codeDist).sort((a,b)=>b[1]-a[1]).map(([c,n])=>{const pct=Math.round(n/st.total*100);const fc=c.startsWith('2')?'':c==='ERR'||c.startsWith('4')||c.startsWith('5')?'e':'w';return`<div class="cb-row"><div class="cb-lbl">${c}</div><div class="cb-track"><div class="cb-fill ${fc}" style="width:${pct}%"></div></div><div class="cb-n">${n}</div></div>`;}).join(''):'<span style="color:var(--muted);font-size:12px">Sin datos</span>';
-  const errHtml=st?.errorTypes&&Object.keys(st.errorTypes).length?Object.entries(st.errorTypes).map(([k,v])=>`<div class="ir"><div class="ik" style="word-break:break-all">${k}</div><div class="iv r">${v}×</div></div>`).join(''):'<div class="ir"><div class="ik" style="color:var(--muted)">Sin errores</div></div>';
+  const errHtml=st?.errorTypes&&Object.keys(st.errorTypes).length?Object.entries(st.errorTypes).map(([k,v])=>`<div class="ir"><div class="ik" style="word-break:break-all">${esc(k)}</div><div class="iv r">${v}×</div></div>`).join(''):'<div class="ir"><div class="ik" style="color:var(--muted)">Sin errores</div></div>';
   document.getElementById('d-row3').innerHTML=`
     <div class="ic"><h3>Distribución códigos HTTP</h3><div class="code-bars" style="margin-top:4px">${codeHtml}</div></div>
     <div class="ic"><h3>Tipos de error</h3>${errHtml}</div>`;
 
-  renderHeatmap(h);
-  showDiagBanner(s);
+  // Una tarea no tiene tiempos, cabeceras ni SSL: solo se enseña lo que le aplica
+  document.getElementById('detailView').classList.toggle('is-hb',isHb);
+  document.getElementById('d-chartTitle').innerHTML=isHb?'Señales recibidas':'Tiempo de respuesta &amp; TTFB';
+  renderHeatmap(isHb?[]:h);
+  if(isHb)document.getElementById('d-diag-banner').style.display='none';else showDiagBanner(s);
   currentHistory=h;
   _histShowAll=false;
   refreshRangeView();
@@ -3681,11 +3802,13 @@ async function clearPushSubscriptions() {
 
 // ─── Copiar URL heartbeat ───────────────────────────────────────────
 function copyHeartbeatUrl(id) {
-  const url = `${location.origin}/api/heartbeat/${id}/ping`;
-  navigator.clipboard.writeText(url).then(() => showToast('URL de ping copiada', 'ok', 2500))
-    .catch(() => {
-      prompt('Copia esta URL de ping:', url);
-    });
+  const site = sites.find(s => s.id === id);
+  if (!site?.pingToken) return;
+  const url = pingUrl(site);
+  // En HTTP por LAN el navegador no expone el portapapeles
+  const manual = () => prompt('Copia esta URL de ping:', url);
+  if (!navigator.clipboard) return manual();
+  navigator.clipboard.writeText(url).then(() => showToast('URL de ping copiada', 'ok', 2500)).catch(manual);
 }
 
 // ─── Correo ────────────────────────────────────────────────────────
@@ -3830,7 +3953,7 @@ document.addEventListener('keydown', (e) => {
   const inInput = ['input','textarea','select'].includes(tag);
   const detailVisible = document.getElementById('detailView')?.style.display !== 'none';
   const settingsOpen  = document.getElementById('settingsOverlay')?.classList.contains('open');
-  const modalOpen     = document.getElementById('addModalBg')?.classList.contains('open');
+  const modalOpen     = document.getElementById('modalBg')?.classList.contains('open');
   const editModalOpen = document.getElementById('editModalBg')?.classList.contains('open');
   const anyOverlay    = settingsOpen || modalOpen || editModalOpen;
 
@@ -3838,7 +3961,7 @@ document.addEventListener('keydown', (e) => {
     if (_kbdHintOpen) { toggleKbdHint(); return; }
     if (editModalOpen) { document.getElementById('editModalBg')?.classList.remove('open'); return; }
     if (settingsOpen)  { document.getElementById('settingsOverlay')?.classList.remove('open'); return; }
-    if (modalOpen)     { document.getElementById('addModalBg')?.classList.remove('open'); return; }
+    if (modalOpen)     { document.getElementById('modalBg')?.classList.remove('open'); return; }
     if (detailVisible) { showList(); return; }
     if (_selectedIds.size) { clearSelection(); return; }
   }

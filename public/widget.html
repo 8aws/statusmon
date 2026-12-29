@@ -84,7 +84,7 @@ async function load() {
     const res = await fetch(url);
     const data = await res.json();
     const entries = Object.values(data.status || {});
-    const down = entries.filter(s => !s.up);
+    const down = entries.filter(s => s.up === false);
 
     const dot = document.getElementById('w-dot');
     const overall = document.getElementById('w-overall');
@@ -97,14 +97,14 @@ async function load() {
     }
 
     document.getElementById('w-services').innerHTML = [...entries]
-      .sort((a,b) => (!a.up&&b.up)?-1:(a.up&&!b.up)?1:a.name.localeCompare(b.name))
+      .sort((a,b) => (a.up===false)-(b.up===false)?(b.up===false)-(a.up===false):a.name.localeCompare(b.name))
       .map(s => `<div class="service">
         <div class="service-left">
-          <div class="s-dot ${s.up?'up':'down'}"></div>
+          <div class="s-dot ${s.up==null?'unknown':s.up?'up':'down'}"></div>
           <div class="s-name">${s.name}</div>
         </div>
         <div class="s-right">
-          <span class="s-status ${s.up?'up':'down'}">${s.up?'OK':'CAÍDO'}</span>
+          <span class="s-status ${s.up==null?'':s.up?'up':'down'}">${s.up==null?'Pendiente':s.up?'OK':'CAÍDO'}</span>
           <span class="s-uptime">${fmtPct(s.uptimePct)}</span>
         </div>
       </div>`).join('');

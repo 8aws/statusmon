@@ -64,13 +64,14 @@ function buildZipBuffer(entries) {
 // ──────────────────────────────────────────────────────────────────
 const nodemailer = require('nodemailer');
 
-const APP_VERSION = '5.8.0';
+const APP_VERSION = '5.8.1';
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const netCrypto = require('./network/crypto');
 const netPeers = require('./network/peers');
 const netBootstrap = require('./network/bootstrap');
 const netHeartbeat = require('./network/heartbeat');
+const hb = require('./heartbeats');
 const netVerify = require('./network/verify');
 const registerNetworkRoutes = require('./network/routes');
 let push = null;
@@ -82,6 +83,7 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const SITES_FILE = path.join(DATA_DIR, 'sites.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const METRICS_FILE = path.join(DATA_DIR, 'metrics.json');
+const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
 // BACKUPS_DIR defaults INSIDE /data for backwards compat, but should point to a
 // SEPARATE host volume so a loss/corruption of /data doesn't take backups with it.
 // Override with BACKUPS_DIR env (e.g. a second bind-mount like /opt/statusmon/backups).
@@ -223,7 +225,11 @@ async function autoDetectContinent() {
     });
     if (ipData.success && ipData.continent) {
       const continent = CONTINENT_CODES[ipData.continent] || 'EU';
-      const updated = { ...cfg, network: { ...(cfg.network||{}), continent } };
+      // Releer: la consulta tarda, y guardar la copia del arranque borraría los
+      // ajustes que se hubieran guardado mientras tanto.
+      const fresh = loadConfig();
+      if (fresh.network?.continent) return;
+      const updated = { ...fresh, network: { ...(fresh.network||{}), continent } };
       saveConfig(updated);
       console.log(`Continent auto-detected: ${ipData.continent} (${continent}) from ${ipData.ip}`);
     }
@@ -400,7 +406,7 @@ const DEFAULT_CONFIG = {
   webhook: {
     enabled: false,
     url: '',               // global webhook URL
-    type: 'discord',       // discord | slack | telegram | generic
+    type: 'discord',       // discord | slack | telegram | ntfy | generic
     telegramChatId: ''
   }
 };
@@ -727,24 +733,32 @@ function checkDns(site) {
   });
 }
 
-// ─── Heartbeat check (passive — checks last ping time) ────────────
-const _lastHeartbeatPing = {}; // { siteId: timestamp }
-
-function checkHeartbeat(site) {
-  const lastPing = _lastHeartbeatPing[site.id] || null;
-  const expectedMs = (site.checkInterval || 300) * 1000;
-  if (!lastPing) {
-    return { up: false, responseTime: null, ttfb: null, statusCode: null, error: 'Waiting for first ping', bodySize: null, stack: null, ssl: null, checkType: 'heartbeat' };
+// ─── Heartbeats (tareas programadas) ──────────────────────────────
+// La lógica y el estado viven en ./heartbeats.js; aquí solo la carga del disco.
+function loadHeartbeats() {
+  if (!fs.existsSync(HEARTBEATS_FILE)) return {};
+  try { return JSON.parse(fs.readFileSync(HEARTBEATS_FILE, 'utf8')); }
+  catch (e) {
+    // Sin recuperar de backup: un último ping antiguo daría una falsa caída.
+    // Empezar de cero deja las tareas en «pendiente», que es lo prudente.
+    console.error(`[data] heartbeats.json unreadable (${e.message}); starting empty`);
+    preserveCorrupt(HEARTBEATS_FILE);
+    return {};
   }
-  const elapsed = Date.now() - lastPing;
-  const up = elapsed <= expectedMs * 1.5; // 50% grace period
-  return {
-    up,
-    responseTime: Math.round(elapsed / 1000),
-    ttfb: null, statusCode: null,
-    error: up ? null : `No ping for ${Math.round(elapsed / 60000)}m (expected every ${Math.round(expectedMs / 60000)}m)`,
-    bodySize: null, stack: null, ssl: null, checkType: 'heartbeat',
-  };
+}
+hb.init({ data: loadHeartbeats(), save: r => {
+  // Un fallo de escritura no debe perder el ping: sigue en memoria.
+  try { atomicWriteFileSync(HEARTBEATS_FILE, JSON.stringify(r)); }
+  catch (e) { console.error('[heartbeats] no se pudo guardar:', e.message); }
+} });
+
+// Completa los heartbeats que no tengan token, intervalo o fecha de alta
+// (creados antes de la 5.8.1 o importados).
+function loadSitesReady() {
+  const data = loadSites();
+  const pending = data.sites.filter(s => hb.isHeartbeat(s) && !(s.pingToken && s.checkInterval && s.createdAt && s.type === 'heartbeat'));
+  if (pending.length) { pending.forEach(s => hb.normalizeSite(s)); saveSites(data); }
+  return data;
 }
 
 // ─── HTTP/HTTPS check ─────────────────────────────────────────────
@@ -832,13 +846,12 @@ function checkHttp(site) {
 
 // ─── Dispatcher ───────────────────────────────────────────────────
 function checkSite(site) {
-  if (site.type === 'heartbeat') return Promise.resolve(checkHeartbeat(site));
+  if (hb.isHeartbeat(site)) return Promise.resolve(hb.evaluate(site));
   try {
     const proto = new URL(site.url).protocol;
     if (proto === 'tcp:')       return checkTcp(site);
     if (proto === 'ssl:')       return checkSslSite(site);
     if (proto === 'dns:')       return checkDns(site);
-    if (proto === 'heartbeat:') return Promise.resolve(checkHeartbeat(site));
   } catch {}
   return checkHttp(site);
 }
@@ -847,8 +860,9 @@ function checkSite(site) {
 // Compartido por el scheduler y la comprobación manual para un veredicto único.
 async function checkSiteResilient(site) {
   let result = await checkSite(site);
+  if (hb.isHeartbeat(site)) return result; // pasivo: no hay nada que reintentar
   // Reintento inmediato ante fallo para descartar microcortes
-  if (!result.up && site.type !== 'heartbeat') {
+  if (!result.up) {
     await new Promise(r => setTimeout(r, 2000));
     result = await checkSite(site);
   }
@@ -870,40 +884,87 @@ async function checkSiteResilient(site) {
 }
 
 // ─── Notifications ────────────────────────────────────────────────
-async function sendWebhook(cfg, site, result, type) {
-  const webhookUrl = site.webhook?.url || cfg.webhook.url;
-  if (!webhookUrl) return;
-  const webhookType = site.webhook?.type || cfg.webhook.type;
+function alertDetail(result) {
+  if (result.error) return `Error: ${result.error}`;
+  if (result.checkType === 'heartbeat') return result.message ? `Ping recibido: ${result.message}` : 'Ping recibido';
+  return result.statusCode ? `HTTP ${result.statusCode} · ${result.responseTime}ms` : `${result.responseTime}ms`;
+}
+
+// El webhook propio de un sitio solo cuenta si está activado y tiene URL. El
+// editor guarda siempre el bloque (vacío y de tipo «discord»), y antes ese tipo
+// se imponía al del webhook global.
+function resolveWebhook(cfg, site) {
+  const own = site.webhook;
+  if (own?.enabled && own.url) return { url: own.url, type: own.type || 'discord', chatId: own.telegramChatId || own.chatId || cfg.webhook?.telegramChatId };
+  if (cfg.webhook?.enabled && cfg.webhook.url) return { url: cfg.webhook.url, type: cfg.webhook.type, chatId: cfg.webhook.telegramChatId };
+  return null;
+}
+
+const NTFY_STYLE = {
+  down:         { priority: 5, tags: 'rotating_light' },
+  up:           { priority: 3, tags: 'white_check_mark' },
+  ssl_warn:     { priority: 4, tags: 'warning' },
+  ssl_critical: { priority: 5, tags: 'rotating_light' },
+};
+// Las cabeceras HTTP solo admiten ASCII; ntfy descodifica RFC 2047.
+const headerText = t => (/^[\x20-\x7e]*$/.test(t) ? t : `=?UTF-8?B?${Buffer.from(t, 'utf8').toString('base64')}?=`);
+
+function buildWebhookRequest(wh, site, result, type) {
   let emoji, status;
   if (type === 'down')          { emoji = '🔴'; status = 'CAÍDO'; }
   else if (type === 'up')       { emoji = '🟢'; status = 'RECUPERADO'; }
   else if (type === 'ssl_warn') { emoji = '🟡'; status = 'AVISO SSL'; }
   else if (type === 'ssl_critical') { emoji = '🔴'; status = 'SSL CRÍTICO'; }
   else                          { emoji = '⚪'; status = type.toUpperCase(); }
-  const detail = result.error ? `Error: ${result.error}` : result.statusCode ? `HTTP ${result.statusCode} · ${result.responseTime}ms` : `${result.responseTime}ms`;
+  const detail = alertDetail(result);
   const msg = `${emoji} **${site.name}** ${status}\n${site.url}\n${detail}`;
 
-  let body;
-  if (webhookType === 'discord') {
-    body = JSON.stringify({ content: msg });
-  } else if (webhookType === 'slack') {
-    body = JSON.stringify({ text: msg });
-  } else if (webhookType === 'telegram') {
-    const chatId = site.webhook?.telegramChatId || cfg.webhook.telegramChatId;
-    body = JSON.stringify({ chat_id: chatId, text: msg.replace(/\*\*/g, '*'), parse_mode: 'Markdown' });
-  } else {
-    body = JSON.stringify({ site: site.name, url: site.url, status: type, result });
+  if (wh.type === 'ntfy') {
+    // Se conserva la query (?auth=…) y se quitan solo los parámetros que
+    // cambiarían el cuerpo, por si la URL venía preparada para el tipo genérico.
+    const u = new URL(wh.url);
+    ['template', 'tpl', 'x-template', 'message', 'm', 'x-message'].forEach(k => u.searchParams.delete(k));
+    const style = NTFY_STYLE[type] || { priority: 3, tags: 'bell' };
+    return {
+      url: u.href,
+      body: hb.isHeartbeat(site) ? detail : `${detail}\n${site.url}`,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Title': headerText(`${site.name} — ${status}`.replace(/[\r\n]+/g, ' ')),
+        'X-Priority': String(style.priority),
+        'X-Tags': style.tags,
+      },
+    };
   }
+  let payload;
+  if (wh.type === 'discord')       payload = { content: msg };
+  else if (wh.type === 'slack')    payload = { text: msg };
+  else if (wh.type === 'telegram') payload = { chat_id: wh.chatId, text: msg.replace(/\*\*/g, '*'), parse_mode: 'Markdown' };
+  else                             payload = { site: site.name, url: site.url, status: type, result };
+  return {
+    url: wh.type === 'telegram' ? `https://api.telegram.org/bot${wh.url}/sendMessage` : wh.url,
+    body: JSON.stringify(payload),
+    headers: { 'Content-Type': 'application/json' },
+  };
+}
 
+async function sendWebhook(cfg, site, result, type) {
+  const wh = resolveWebhook(cfg, site);
+  if (!wh) return;
   try {
-    const u = new URL(webhookType === 'telegram' ? `https://api.telegram.org/bot${webhookUrl}/sendMessage` : webhookUrl);
+    const { url, body, headers } = buildWebhookRequest(wh, site, result, type);
+    const u = new URL(url);
     const lib = u.protocol === 'https:' ? https : http;
     await new Promise((res, rej) => {
-      const req = lib.request({ hostname: u.hostname, port: u.port||(u.protocol==='https:'?443:80), path: u.pathname+u.search, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, r => { r.resume(); res(); });
+      const req = lib.request({ hostname: u.hostname, port: u.port||(u.protocol==='https:'?443:80), path: u.pathname+u.search, method: 'POST', timeout: 10000, headers: { ...headers, 'Content-Length': Buffer.byteLength(body) } }, r => {
+        r.resume();
+        if (r.statusCode >= 400) rej(new Error(`HTTP ${r.statusCode}`)); else res();
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout')));
       req.on('error', rej);
       req.write(body); req.end();
     });
-  } catch(e) { console.warn('Webhook error:', e.message); }
+  } catch(e) { console.warn(`Webhook error [${wh.type}] ${site.name}:`, e.message); }
 }
 
 // Presets SMTP para proveedores conocidos
@@ -927,7 +988,7 @@ async function sendEmail(cfg, site, result, type) {
   else                             status = type.toUpperCase();
 
   const subject = `[StatusMon] ${site.name} — ${status}`;
-  const detail  = result.error ? `Error: ${result.error}` : result.statusCode ? `HTTP ${result.statusCode} · Tiempo: ${result.responseTime}ms` : `Tiempo: ${result.responseTime}ms`;
+  const detail  = result.error || result.checkType === 'heartbeat' ? alertDetail(result) : result.statusCode ? `HTTP ${result.statusCode} · Tiempo: ${result.responseTime}ms` : `Tiempo: ${result.responseTime}ms`;
   const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\nFecha: ${new Date().toLocaleString('es')}\n-- StatusMon`;
 
   try {
@@ -987,30 +1048,39 @@ async function sendEmail(cfg, site, result, type) {
 const alertState = {}; // { siteId: { consecutive: 0, notified: false, wasDown: false } }
 
 async function handleAlerts(site, result) {
+  if (result.up === null) return;        // heartbeat pendiente: ni caído ni recuperado
   const cfg = loadConfig();
   if (cfg.maintenanceMode) return;
   if (site.maintenance) return;          // mantenimiento general del sitio (indefinido)
   if (inMaintenanceWindow(site)) return; // per-site maintenance window
   if (!alertState[site.id]) alertState[site.id] = { consecutive: 0, notified: false, wasDown: false, sslWarnSent: false, sslCriticalSent: false };
   const a = alertState[site.id];
-  const webhookEnabled = cfg.webhook.enabled || site.webhook?.enabled;
+  const isHb = hb.isHeartbeat(site);
+  // El aviso de un heartbeat se recuerda en disco: tras reiniciar no se repite
+  // y el «recuperado» llega aunque la caída fuera anterior al arranque.
+  if (isHb && hb.wasNotified(site.id)) { a.notified = true; a.wasDown = true; }
+  const alertAfter = isHb ? 1 : (cfg.alertAfterChecks || 2); // el margen ya filtra retrasos
+  const webhookEnabled = !!resolveWebhook(cfg, site);
   const smtpEnabled    = cfg.smtp.enabled;
 
   if (!result.up) {
     a.consecutive++;
-    if (a.consecutive >= (cfg.alertAfterChecks||2) && !a.notified) {
+    if (a.consecutive >= alertAfter && !a.notified) {
       a.notified = true; a.wasDown = true;
+      if (isHb) hb.setNotified(site.id, true);
       if (webhookEnabled) await sendWebhook(cfg, site, result, 'down');
       if (smtpEnabled)    await sendEmail(cfg, site, result, 'down');
       if (push) push.notifyAll({ title: `🔴 ${site.name} caído`, body: result.error || `HTTP ${result.statusCode}`, url: '/admin' }).catch(()=>{});
     }
   } else {
-    if (a.wasDown && a.notified) {
+    const recovered = a.wasDown && a.notified;
+    a.consecutive = 0; a.notified = false; a.wasDown = false;
+    if (isHb) hb.setNotified(site.id, false);
+    if (recovered) {
       if (webhookEnabled) await sendWebhook(cfg, site, result, 'up');
       if (smtpEnabled)    await sendEmail(cfg, site, result, 'up');
-      if (push) push.notifyAll({ title: `🟢 ${site.name} recuperado`, body: `Respuesta: ${result.responseTime}ms`, url: '/admin' }).catch(()=>{});
+      if (push) push.notifyAll({ title: `🟢 ${site.name} recuperado`, body: isHb ? alertDetail(result) : `Respuesta: ${result.responseTime}ms`, url: '/admin' }).catch(()=>{});
     }
-    a.consecutive = 0; a.notified = false; a.wasDown = false;
   }
 
   // ─── SSL expiry alerts (for http/https and ssl check types) ──────
@@ -1039,14 +1109,14 @@ async function handleAlerts(site, result) {
 function computeStats(entries) {
   if (!entries || !entries.length) return null;
   const upE = entries.filter(e=>e.up), downE = entries.filter(e=>!e.up);
-  const times = upE.map(e=>e.responseTime).sort((a,b)=>a-b);
+  const times = upE.map(e=>e.responseTime).filter(t=>t!=null).sort((a,b)=>a-b); // los heartbeats no tienen tiempo de respuesta
   const ttfbs = upE.filter(e=>e.ttfb).map(e=>e.ttfb).sort((a,b)=>a-b);
   function pct(arr,p){if(!arr.length)return null;return arr[Math.max(0,Math.ceil(p/100*arr.length)-1)];}
   const mean = times.length?times.reduce((a,b)=>a+b,0)/times.length:null;
   const stddev = times.length>1?Math.sqrt(times.map(t=>(t-mean)**2).reduce((a,b)=>a+b,0)/times.length):0;
   const meanTtfb = ttfbs.length?Math.round(ttfbs.reduce((a,b)=>a+b,0)/ttfbs.length):null;
-  const recentT = entries.slice(-10).filter(e=>e.up).map(e=>e.responseTime);
-  const prevT = entries.slice(-20,-10).filter(e=>e.up).map(e=>e.responseTime);
+  const recentT = entries.slice(-10).filter(e=>e.up&&e.responseTime!=null).map(e=>e.responseTime);
+  const prevT = entries.slice(-20,-10).filter(e=>e.up&&e.responseTime!=null).map(e=>e.responseTime);
   const recentAvg = recentT.length?recentT.reduce((a,b)=>a+b,0)/recentT.length:null;
   const prevAvg = prevT.length?prevT.reduce((a,b)=>a+b,0)/prevT.length:null;
   let trend='stable';
@@ -1310,16 +1380,44 @@ function inMaintenanceWindow(site) {
   });
 }
 
+// ─── Heartbeats: estado, historial y avisos ───────────────────────
+// El historial guarda un registro por señal recibida y uno al dar la tarea por
+// caída, no uno por comprobación: así el uptime es «ejecuciones correctas».
+const HEARTBEAT_EVAL_MS = 60000;
+
+function setHeartbeatStatus(site, result, ts) {
+  status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id, paused: !!site.paused, maintenance: !!site.maintenance };
+}
+function recordHeartbeat(site, result, ts) {
+  if (!history[site.id]) history[site.id] = [];
+  history[site.id].push({ ts, up: result.up, responseTime: null, ttfb: null, statusCode: null, error: result.error, bodySize: null, stack: null, ssl: null, redirects: null });
+  const maxH = loadConfig().maxHistory || 500;
+  if (history[site.id].length > maxH) history[site.id] = history[site.id].slice(-maxH);
+  markHistoryDirty();
+}
+async function runHeartbeat(site) {
+  const ts = Date.now();
+  const result = hb.evaluate(site, ts);
+  const last = (history[site.id] || []).slice(-1)[0];
+  if (result.up === false && (!last || last.up)) recordHeartbeat(site, result, ts);
+  setHeartbeatStatus(site, result, ts);
+  await handleAlerts(site, result);
+}
+
 async function runChecks() {
   const cfg = loadConfig();
   const { sites } = loadSites();
   const now = Date.now();
   for (const site of sites) {
     if (site.paused) continue;
-    const siteMs = ((site.checkInterval || cfg.checkInterval || 60)) * 1000;
+    const isHb = hb.isHeartbeat(site);
+    // En un heartbeat, checkInterval es cada cuánto se espera el ping, no cada
+    // cuánto se mira: se evalúa cada minuto para avisar en cuanto vence el plazo.
+    const siteMs = isHb ? HEARTBEAT_EVAL_MS : (site.checkInterval || cfg.checkInterval || 60) * 1000;
     if (now - (_lastCheckedAt[site.id] || 0) < siteMs) continue;
     _lastCheckedAt[site.id] = now;
     try {
+    if (isHb) { await runHeartbeat(site); continue; }
     let result = await checkSiteResilient(site);
     const ts = Date.now();
     if (!history[site.id]) history[site.id] = [];
@@ -1406,7 +1504,8 @@ app.get('/api/status/public', (req, res) => {
     if (tag && tag !== 'all' && !(site.tags || []).some(t => t.toLowerCase() === tag.toLowerCase())) return;
     const st = computeStats(history[id] || []);
     pub[id] = {
-      up: s.up, name: s.name, url: s.url, lastCheck: s.lastCheck,
+      up: s.up, pending: !!s.pending, name: s.name, url: s.url, lastCheck: s.lastCheck,
+      ...(hb.isHeartbeat(site) ? { type: 'heartbeat', lastPing: s.lastPing || null } : {}),
       statusCode: s.statusCode, tags: site.tags || [],
       maintenance: !!site.maintenance,
       uptimePct: st?.uptime24h ?? st?.uptimePct ?? null,
@@ -1423,36 +1522,65 @@ app.get('/api/status/public', (req, res) => {
 });
 
 // Sites
-app.get('/api/sites', (req, res) => res.json(loadSites()));
+app.get('/api/sites', (req, res) => res.json(loadSitesReady()));
 app.post('/api/sites', (req, res) => {
   const data = loadSites();
   const { name, timeout, tags, webhook } = req.body;
-  const url = normalizeUrl(req.body.url);
+  const isHb = hb.isHeartbeat(req.body);
+  const url = normalizeUrl(req.body.url || (isHb ? hb.defaultUrl(name) : ''));
   if (!name || !url) return res.status(400).json({ error: 'Nombre y URL válida obligatorios' });
   const id = String(Date.now());
   const isPublic = req.body.public !== false; // default true
-  data.sites.push({ id, name, url, timeout: timeout || loadConfig().defaultTimeout || 10000, tags: tags || [], paused: false, public: isPublic, webhook: webhook || null });
+  const site = { id, name, url, timeout: timeout || loadConfig().defaultTimeout || 10000, tags: tags || [], paused: false, public: isPublic, webhook: webhook || null };
+  if (req.body.type) site.type = String(req.body.type);
+  const interval = parseInt(req.body.checkInterval, 10);
+  if (interval > 0) site.checkInterval = interval;
+  if (isHb) hb.normalizeSite(Object.assign(site, { graceSeconds: req.body.graceSeconds }));
+  data.sites.push(site);
   saveSites(data);
-  res.json({ ok: true, id });
+  if (isHb) setHeartbeatStatus(site, hb.evaluate(site), Date.now());
+  res.json({ ok: true, id, ...(isHb ? { pingToken: site.pingToken } : {}) });
 });
 app.put('/api/sites/:id', (req, res) => {
   const data = loadSites();
   const idx = data.sites.findIndex(s => s.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Not found' });
+  // El token solo se cambia desde su propio endpoint
+  delete req.body.pingToken; delete req.body.id; delete req.body.createdAt;
+  const prev = data.sites[idx];
+  const willBeHb = hb.isHeartbeat({ type: prev.type, url: prev.url, ...req.body });
+  if (willBeHb && req.body.url !== undefined && !/^heartbeat:/i.test(req.body.url || '')) req.body.url = hb.defaultUrl(req.body.name || prev.name);
   if (req.body.url !== undefined) {
     const nu = normalizeUrl(req.body.url);
     if (!nu) return res.status(400).json({ error: 'URL inválida' });
     req.body.url = nu;
   }
-  data.sites[idx] = { ...data.sites[idx], ...req.body };
+  const next = data.sites[idx] = { ...prev, ...req.body };
+  if (willBeHb) hb.normalizeSite(next);
   saveSites(data);
+  if (willBeHb) {
+    const resumed = prev.paused && !next.paused;
+    const replanned = hb.windowMs(prev) !== hb.windowMs(next) || !hb.isHeartbeat(prev);
+    if (resumed || replanned) hb.rearm(next);
+    setHeartbeatStatus(next, hb.evaluate(next), Date.now());
+  } else if (hb.isHeartbeat(prev)) hb.remove(next.id);
   res.json({ ok: true });
+});
+// Nuevo token de ping: la URL anterior deja de funcionar al momento
+app.post('/api/sites/:id/ping-token', (req, res) => {
+  const data = loadSites();
+  const site = data.sites.find(s => s.id === req.params.id);
+  if (!site || !hb.isHeartbeat(site)) return res.status(404).json({ error: 'Not found' });
+  site.pingToken = hb.newToken();
+  saveSites(data);
+  res.json({ ok: true, pingToken: site.pingToken });
 });
 app.delete('/api/sites/:id', (req, res) => {
   const data = loadSites();
   data.sites = data.sites.filter(s => s.id !== req.params.id);
   saveSites(data);
-  delete status[req.params.id]; delete history[req.params.id];
+  delete status[req.params.id]; delete history[req.params.id]; delete alertState[req.params.id];
+  hb.remove(req.params.id);
   saveHistory(history);
   res.json({ ok: true });
 });
@@ -1464,6 +1592,7 @@ app.post('/api/sites/:id/pause', (req, res) => {
   if (!site) return res.status(404).json({ error: 'Not found' });
   site.paused = !site.paused;
   saveSites(data);
+  if (!site.paused && hb.isHeartbeat(site)) { hb.rearm(site); setHeartbeatStatus(site, hb.evaluate(site), Date.now()); }
   if (status[site.id]) status[site.id].paused = site.paused;
   res.json({ ok: true, paused: site.paused });
 });
@@ -1484,6 +1613,7 @@ app.post('/api/sites/:id/maintenance', (req, res) => {
     alertState[site.id].notified = false;
     alertState[site.id].wasDown = false;
   }
+  if (site.maintenance && hb.isHeartbeat(site)) hb.setNotified(site.id, false);
   res.json({ ok: true, maintenance: site.maintenance });
 });
 
@@ -1506,9 +1636,11 @@ app.get('/api/history/:id/csv', (req, res) => {
   const name = site?.name || req.params.id;
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', `attachment; filename="statusmon-${name.replace(/[^a-z0-9]/gi,'_')}.csv"`);
+  // La descarga es pública: el texto que envían los scripts no sale en ella
+  const hideError = hb.isHeartbeat(site);
   const rows = ['timestamp,datetime,up,responseTime_ms,ttfb_ms,statusCode,bodySize_bytes,error'];
   h.forEach(e => {
-    rows.push([e.ts, new Date(e.ts).toISOString(), e.up?1:0, e.responseTime||'', e.ttfb||'', e.statusCode||'', e.bodySize||'', (e.error||'').replace(/,/g,';')].join(','));
+    rows.push([e.ts, new Date(e.ts).toISOString(), e.up?1:0, e.responseTime||'', e.ttfb||'', e.statusCode||'', e.bodySize||'', (hideError ? (e.up ? '' : 'fallo') : (e.error||'')).replace(/,/g,';')].join(','));
   });
   res.send(rows.join('\n'));
 });
@@ -1528,6 +1660,10 @@ app.post('/api/check/:id', async (req, res) => {
   const { sites } = loadSites();
   const site = sites.find(s => s.id === req.params.id);
   if (!site) return res.status(404).json({ error: 'Not found' });
+  if (hb.isHeartbeat(site)) {
+    if (!site.paused) await runHeartbeat(site);
+    return res.json({ ...status[site.id], stats: computeStats(history[site.id]) });
+  }
   const result = await checkSiteResilient(site);
   const ts = Date.now();
   status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id, maintenance: !!site.maintenance };
@@ -1887,7 +2023,7 @@ app.get('/api/network/stats', (req, res) => {
 // ─── Favicon cache ────────────────────────────────────────────────
 app.get('/api/sites/:id/favicon', async (req, res) => {
   const site = loadSites().sites.find(s => s.id === req.params.id);
-  if (!site) return res.status(404).end();
+  if (!site || hb.isHeartbeat(site)) return res.status(404).end();
   fs.mkdirSync(FAVICONS_DIR, { recursive: true });
   const cacheFile = path.join(FAVICONS_DIR, req.params.id + '.ico');
   const missFile  = path.join(FAVICONS_DIR, req.params.id + '.miss');
@@ -2327,7 +2463,7 @@ const diagCache = {};
 app.post('/api/diagnose/:id', async (req, res) => {
   const { sites } = loadSites();
   const site = sites.find(s => s.id === req.params.id);
-  if (!site) return res.status(404).json({ error: 'Not found' });
+  if (!site || hb.isHeartbeat(site)) return res.status(404).json({ error: 'Not found' });
   const result = await runDiagnostic(site.url);
   diagCache[site.id] = result;
   res.json(result);
@@ -2484,18 +2620,30 @@ app.get('/api/about', (req, res) => {
   });
 });
 
-// ─── Heartbeat ping (public — called by external cron jobs) ──────
-app.post('/api/heartbeat/:id/ping', (req, res) => {
-  const { sites } = loadSites();
-  const site = sites.find(s => s.id === req.params.id);
+// ─── Heartbeat ping (público — lo llaman cron y scripts) ─────────
+// GET|POST /api/heartbeat/<token>/ping[?status=ok|fail][&msg=texto]
+// Se identifica por el token secreto, nunca por el id: los ids son públicos
+// (/api/status/public) y cualquiera podría tapar un fallo con un ping falso.
+function heartbeatPing(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = req.params.token;
+  const site = loadSites().sites.find(s => hb.isHeartbeat(s) && s.pingToken && s.pingToken === token);
   if (!site) return res.status(404).json({ error: 'Not found' });
-  _lastHeartbeatPing[req.params.id] = Date.now();
-  // Update live status immediately
-  const result = checkHeartbeat(site);
+  const st = req.query.status === undefined ? 'ok' : String(req.query.status).toLowerCase();
+  if (st !== 'ok' && st !== 'fail') return res.status(400).json({ error: 'status debe ser "ok" o "fail"' });
+
   const ts = Date.now();
-  status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id };
-  res.json({ ok: true, ts });
-});
+  hb.ping(site.id, { ok: st === 'ok', message: hb.cleanMessage(req.query.msg) }, ts);
+  const result = hb.evaluate(site, ts);
+  setHeartbeatStatus(site, result, ts);
+  res.json({ ok: true, status: st, ts });
+  if (site.paused) return; // se guarda la señal, pero no cuenta ni avisa
+  recordHeartbeat(site, result, ts);
+  // Después de responder: un webhook lento no debe retener al script
+  handleAlerts(site, result).catch(e => console.warn('[heartbeat] aviso fallido:', e.message));
+}
+app.get('/api/heartbeat/:token/ping', heartbeatPing);
+app.post('/api/heartbeat/:token/ping', heartbeatPing);
 
 // ─── SLA report ───────────────────────────────────────────────────
 app.get('/api/sla/:id', (req, res) => {
@@ -2671,6 +2819,7 @@ app.listen(PORT, () => {
   }
   initNetwork();
   autoDetectContinent();
+  loadSitesReady();
   runChecks();
   scheduleChecks();
   scheduleNasRefresh();

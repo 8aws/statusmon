@@ -119,6 +119,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── config.json          # Configuración de la app (intervalo, alertas, etc.)
 ├── sites.json           # Lista de sitios monitorizados
 ├── history.json         # Historial de checks (hasta 10 080 entradas por sitio)
+├── heartbeats.json      # Último ping de cada tarea (heartbeat)
 ├── metrics.json         # Métricas del servidor (RAM, CPU, disco)
 ├── .secret              # Clave de cifrado AES-256 (generada automáticamente)
 ├── .jwtsecret           # Clave JWT (generada automáticamente)
@@ -201,6 +202,8 @@ El token se obtiene con `POST /api/auth/login`.
 | GET | `/api/history/:id` | * | Historial de checks. Params: `?since=<ms>&until=<ms>` |
 | GET | `/api/history/:id/csv` | — | Exportar historial como CSV |
 | GET | `/api/stats/:id` | * | Estadísticas calculadas. Params: `?since=<ms>&until=<ms>` |
+| GET/POST | `/api/heartbeat/<token>/ping` | — | Ping de una tarea. Params: `?status=ok\|fail&msg=<texto>` |
+| POST | `/api/sites/:id/ping-token` | * | Generar un token de ping nuevo (anula el anterior) |
 | POST | `/api/check/:id` | * | Forzar comprobación inmediata |
 | GET | `/api/health` | — | `{"ok":true,"version":"…","uptime":…}` — healthcheck público |
 | GET | `/api/nas` | * | Stats del servidor (RAM, CPU, disco, temperatura) |
@@ -224,6 +227,27 @@ SINCE=$(date -d '6 hours ago' +%s%3N 2>/dev/null || date -v-6H +%s%3N)
 curl -H "Authorization: Bearer $TOKEN" \
   "http://localhost:3000/api/history/SITE_ID?since=$SINCE" | jq
 ```
+
+---
+
+## Vigilar tareas (heartbeats)
+
+Para copias de seguridad, cron y scripts: es la tarea la que avisa a StatusMon, y si no avisa a tiempo salta la alerta.
+
+1. En el panel, **Añadir → Tarea (heartbeat)**: indica cada cuánto se ejecuta y el margen antes de avisar.
+2. Copia la **URL de ping** del editor. Es secreta: quien la tenga puede dar la tarea por hecha.
+3. Llámala al final del script:
+
+```bash
+PING="http://localhost:3000/api/heartbeat/<token>/ping"
+if ./copia.sh; then
+  curl -fsS --retry 5 "$PING"
+else
+  curl -fsS --retry 5 -G "$PING" -d status=fail --data-urlencode "msg=la copia ha fallado"
+fi
+```
+
+Una tarea queda **Pendiente**, sin avisar, hasta su primer ping, al reanudarla, o si el plazo venció con StatusMon apagado.
 
 ---
 
@@ -252,6 +276,7 @@ volumes:
 statusmon/
 ├── src/
 │   ├── server.js          # Backend Node.js + Express
+│   ├── heartbeats.js      # Estado de las tareas (heartbeats)
 │   ├── push.js            # Web Push VAPID (RFC 8291, sin npm extra)
 │   ├── metrics/           # Lectura de métricas del host
 │   └── network/           # Peering entre instancias StatusMon
