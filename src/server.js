@@ -74,6 +74,7 @@ const netHeartbeat = require('./network/heartbeat');
 const hb = require('./heartbeats');
 const maintenance = require('./maintenance');
 const daily = require('./daily');
+const hostAlerts = require('./hostalerts');
 const netVerify = require('./network/verify');
 const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
@@ -414,6 +415,8 @@ const DEFAULT_CONFIG = {
   },
   sslWarnDays: 30,      // alert when SSL cert expires in ≤ N days
   sslCriticalDays: 7,  // critical alert when ≤ N days
+  // Avisos del propio servidor (0 = no avisar de esa medida)
+  hostAlerts: { enabled: false, disk: 90, ram: 90, cpu: 95, minutes: 5 },
   metricsInterval: 60,      // seconds between host metrics samples
   metricsMaxHistory: 1440,  // max entries in memory (1440 × 60s = 24h)
   dockerCleanupInterval: 0, // days between auto Docker cleanup (0 = disabled)
@@ -1000,6 +1003,7 @@ function alertDetail(result) {
   return alertText(result) + late;
 }
 function alertText(result) {
+  if (result.detail) return result.detail; // avisos que no vienen de una comprobación
   if (result.error) return `Error: ${result.error}`;
   if (result.checkType === 'heartbeat') return result.message ? `Ping recibido: ${result.message}` : 'Ping recibido';
   return result.statusCode ? `HTTP ${result.statusCode} · ${result.responseTime}ms` : `${result.responseTime}ms`;
@@ -1015,11 +1019,19 @@ function resolveWebhook(cfg, site) {
   return null;
 }
 
+// Emoji y nombre de cada clase de aviso
+const ALERT_LABELS = {
+  down: ['🔴', 'CAÍDO'], up: ['🟢', 'RECUPERADO'],
+  ssl_warn: ['🟡', 'AVISO SSL'], ssl_critical: ['🔴', 'SSL CRÍTICO'],
+  host_warn: ['🟠', 'SERVIDOR AL LÍMITE'], host_ok: ['🟢', 'SERVIDOR NORMAL'],
+};
 const NTFY_STYLE = {
   down:         { max: 5, tags: 'rotating_light' },
   up:           { max: 3, tags: 'white_check_mark' },
   ssl_warn:     { max: 4, tags: 'warning' },
   ssl_critical: { max: 5, tags: 'rotating_light' },
+  host_warn:    { max: 4, tags: 'warning' },
+  host_ok:      { max: 3, tags: 'white_check_mark' },
 };
 // Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
 // avisos menos graves nunca la superan.
@@ -1029,12 +1041,7 @@ const alertPriority = (cfg, site) => validPriority(site.ntfyPriority) ?? validPr
 const headerText = t => (/^[\x20-\x7e]*$/.test(t) ? t : `=?UTF-8?B?${Buffer.from(t, 'utf8').toString('base64')}?=`);
 
 function buildWebhookRequest(wh, site, result, type, priority = 5) {
-  let emoji, status;
-  if (type === 'down')          { emoji = '🔴'; status = 'CAÍDO'; }
-  else if (type === 'up')       { emoji = '🟢'; status = 'RECUPERADO'; }
-  else if (type === 'ssl_warn') { emoji = '🟡'; status = 'AVISO SSL'; }
-  else if (type === 'ssl_critical') { emoji = '🔴'; status = 'SSL CRÍTICO'; }
-  else                          { emoji = '⚪'; status = type.toUpperCase(); }
+  const [emoji, status] = ALERT_LABELS[type] || ['⚪', type.toUpperCase()];
   const detail = alertDetail(result);
   const msg = `${emoji} **${site.name}** ${status}\n${site.url}\n${detail}`;
 
@@ -1129,12 +1136,7 @@ async function sendEmail(cfg, site, result, type) {
   if (!smtp.enabled || !smtp.to) return;
   const method = smtp.method || 'smtp';
 
-  let status;
-  if (type === 'down')             status = 'CAÍDO';
-  else if (type === 'up')          status = 'RECUPERADO';
-  else if (type === 'ssl_warn')    status = 'AVISO SSL';
-  else if (type === 'ssl_critical') status = 'SSL CRÍTICO';
-  else                             status = type.toUpperCase();
+  const status = ALERT_LABELS[type]?.[1] || type.toUpperCase();
 
   const subject = `[StatusMon] ${site.name} — ${status}`;
   const detail  = alertDetail(result);
@@ -1245,7 +1247,11 @@ async function handleAlerts(site, result) {
 
   if (!result.up) {
     a.consecutive++;
-    if (a.consecutive >= alertAfter && !a.notified) {
+    if (a.consecutive >= alertAfter && !a.notified && await blockingParent(site)) {
+      // Cae porque cae aquello de lo que depende: ya se avisa de eso. Si al
+      // volver sigue mal, se cuenta de nuevo.
+      a.consecutive = 0;
+    } else if (a.consecutive >= alertAfter && !a.notified) {
       a.notified = true; a.wasDown = true;
       if (isHb) hb.setNotified(site.id, true);
       notify(site, result, 'down', { title: `🔴 ${site.name} caído`, body: result.error || `HTTP ${result.statusCode}` });
@@ -1348,6 +1354,45 @@ function publicStats(id) {
 // ─── NAS stats — async with cache ────────────────────────────────
 let nasCache = { data: {}, ts: 0 };
 let nasRefreshTimer = null;
+
+// ─── Dependencias entre servicios ─────────────────────────────────
+// Devuelve aquello de lo que depende el sitio si también está caído
+async function blockingParent(site) {
+  if (!site.dependsOn) return null;
+  const parent = loadSites().sites.find(s => s.id === site.dependsOn);
+  if (!parent || parent.paused) return null;
+  if (status[parent.id]?.up === false) return parent;
+  if (hb.isHeartbeat(parent)) return null;
+  // Puede que aún no le haya tocado comprobarse: se mira ahora
+  return (await checkSiteResilient(parent)).up ? null : parent;
+}
+
+// Que el elegido exista y no se cierre un círculo
+function validParent(sites, id, parentId) {
+  const seen = new Set([id]);
+  for (let next = parentId; next; next = sites.find(s => s.id === next)?.dependsOn) {
+    if (seen.has(next) || !sites.some(s => s.id === next)) return false;
+    seen.add(next);
+  }
+  return true;
+}
+
+// ─── Disco, memoria y CPU del servidor ────────────────────────────
+async function checkHost() {
+  const cfg = loadConfig();
+  const ha = cfg.hostAlerts || {};
+  if (!ha.enabled) { hostAlerts.reset(); return; }
+  if (cfg.maintenanceMode) return;
+  const values = hostAlerts.readings(await refreshNasStats(), ['/', DATA_DIR]);
+  for (const ev of hostAlerts.evaluate(ha, values, id => !!alertState[id]?.notified)) {
+    const a = alertState[ev.id] || (alertState[ev.id] = newAlertState());
+    a.notified = a.wasDown = ev.type === 'host_warn';
+    if (ev.silent) continue; // se dejó de vigilar esa medida
+    const site = { id: ev.id, name: 'Servidor', url: cfg.publicUrl || require('os').hostname() };
+    notify(site, { up: ev.type === 'host_ok', detail: ev.text }, ev.type, { title: `${ALERT_LABELS[ev.type][0]} Servidor`, body: ev.text });
+  }
+  saveAlertState();
+}
 
 function readCpuTick() {
   try {
@@ -1686,6 +1731,7 @@ app.put('/api/config', (req, res) => {
   if (req.body.metricsInterval !== undefined && req.body.metricsInterval !== current.metricsInterval) scheduleMetrics();
   if (req.body.autoBackupInterval !== undefined && req.body.autoBackupInterval !== current.autoBackupInterval) scheduleAutoBackup();
   if (req.body.safetyFlushHours !== undefined && req.body.safetyFlushHours !== current.safetyFlushHours) scheduleSafetyFlush();
+  if (req.body.hostAlerts !== undefined) { hostAlerts.reset(); checkHost().catch(() => {}); }
   // Re-init network if network config changed
   if (req.body.network !== undefined) {
     const wasEnabled = current.network?.enabled;
@@ -1703,7 +1749,14 @@ app.put('/api/config', (req, res) => {
 // Status
 app.get('/api/status', (req, res) => {
   const cfg = loadConfig();
-  res.json({ status, checkedAt: Date.now(), interval: cfg.checkInterval * 1000, maintenanceMode: cfg.maintenanceMode });
+  const { sites } = loadSites();
+  const out = { ...status };
+  sites.forEach(s => {
+    if (s.dependsOn && out[s.id]?.up === false && out[s.dependsOn]?.up === false) {
+      out[s.id] = { ...out[s.id], blockedBy: sites.find(p => p.id === s.dependsOn)?.name };
+    }
+  });
+  res.json({ status: out, checkedAt: Date.now(), interval: cfg.checkInterval * 1000, maintenanceMode: cfg.maintenanceMode });
 });
 
 // Public status (no sensitive data)
@@ -1814,7 +1867,11 @@ app.put('/api/sites/:id', (req, res) => {
     if (!nu) return res.status(400).json({ error: 'URL inválida' });
     req.body.url = nu;
   }
+  if (req.body.dependsOn && !validParent(data.sites, prev.id, req.body.dependsOn)) {
+    return res.status(400).json({ error: 'Esa dependencia no existe o formaría un círculo' });
+  }
   const next = data.sites[idx] = { ...prev, ...req.body };
+  if (!next.dependsOn) delete next.dependsOn;
   if (willBeHb) hb.normalizeSite(next);
   saveSites(data);
   if (willBeHb) {
@@ -1837,6 +1894,7 @@ app.post('/api/sites/:id/ping-token', (req, res) => {
 app.delete('/api/sites/:id', (req, res) => {
   const data = loadSites();
   data.sites = data.sites.filter(s => s.id !== req.params.id);
+  data.sites.forEach(s => { if (s.dependsOn === req.params.id) delete s.dependsOn; });
   saveSites(data);
   delete status[req.params.id]; delete history[req.params.id]; delete dailyStats[req.params.id]; delete alertState[req.params.id];
   saveAlertState();
@@ -3149,6 +3207,8 @@ app.listen(PORT, () => {
   scheduleMetrics();
   scheduleAutoBackup();
   scheduleSafetyFlush();
+  setTimeout(() => checkHost().catch(() => {}), 5000);
+  setInterval(() => checkHost().catch(e => console.warn('[servidor]', e.message)), 60000);
   refreshExternalTime();
   setInterval(refreshExternalTime, 5 * 60 * 1000); // refresca el offset NTP cada 5 min
 });

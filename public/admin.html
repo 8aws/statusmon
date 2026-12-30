@@ -854,6 +854,19 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
         </div>
       </div>
       <div class="settings-section">
+        <div class="settings-section-title">Avisos del servidor</div>
+        <div class="setting-row">
+          <div><div class="setting-label">Vigilar disco, memoria y CPU</div><div class="setting-sub">Avisa por los mismos canales que los servicios</div></div>
+          <label class="toggle"><input type="checkbox" id="cfg-host-enabled" onchange="toggleCollapse('host-body',this.checked)"><span class="toggle-slider"></span></label>
+        </div>
+        <div id="host-body">
+          <div class="setting-row"><label for="cfg-host-disk"><div class="setting-label">Disco a partir de</div><div class="setting-sub">0 = no avisar</div></label><div style="display:flex;align-items:center;gap:4px"><input class="setting-input" type="number" id="cfg-host-disk" min="0" max="100"><span class="setting-unit">%</span></div></div>
+          <div class="setting-row"><label for="cfg-host-ram"><div class="setting-label">Memoria a partir de</div></label><div style="display:flex;align-items:center;gap:4px"><input class="setting-input" type="number" id="cfg-host-ram" min="0" max="100"><span class="setting-unit">%</span></div></div>
+          <div class="setting-row"><label for="cfg-host-cpu"><div class="setting-label">CPU a partir de</div></label><div style="display:flex;align-items:center;gap:4px"><input class="setting-input" type="number" id="cfg-host-cpu" min="0" max="100"><span class="setting-unit">%</span></div></div>
+          <div class="setting-row"><label for="cfg-host-minutes"><div class="setting-label">Durante</div><div class="setting-sub">Para no avisar por un pico</div></label><div style="display:flex;align-items:center;gap:4px"><input class="setting-input" type="number" id="cfg-host-minutes" min="0" max="120"><span class="setting-unit">min</span></div></div>
+        </div>
+      </div>
+      <div class="settings-section">
         <div class="settings-section-title">Mantenimiento</div>
         <div class="setting-row">
           <div><div class="setting-label">Modo mantenimiento</div><div class="setting-sub">Silencia todas las alertas temporalmente</div></div>
@@ -1376,6 +1389,13 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
         </div>
       </div>
       <div class="settings-section">
+        <div class="settings-section-title">Dependencia</div>
+        <div class="field"><label for="e-depends">Depende de</label>
+          <select id="e-depends" style="width:100%;padding:6px 10px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px"></select>
+          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">Si aquello de lo que depende está caído, este no avisa. Por ejemplo, lo que hay detrás de un router o de un proxy.</small>
+        </div>
+      </div>
+      <div class="settings-section">
         <div class="settings-section-title">Webhook propio</div>
         <div class="setting-row">
           <div class="setting-label">Activar webhook de sitio</div>
@@ -1548,6 +1568,10 @@ async function openSettings(){
   document.getElementById('cfg-maint').checked=serverCfg.maintenanceMode||false;
   fillTimezones();
   document.getElementById('cfg-alertChecks').value=serverCfg.alertAfterChecks||2;
+  const ha={enabled:false,disk:90,ram:90,cpu:95,minutes:5,...serverCfg.hostAlerts};
+  document.getElementById('cfg-host-enabled').checked=ha.enabled;
+  toggleCollapse('host-body',ha.enabled);
+  ['disk','ram','cpu','minutes'].forEach(k=>document.getElementById('cfg-host-'+k).value=ha[k]);
   document.getElementById('cfg-wh-enabled').checked=serverCfg.webhook?.enabled||false;
   toggleCollapse('wh-body',serverCfg.webhook?.enabled||false);
   document.getElementById('cfg-wh-type').value=serverCfg.webhook?.type||'discord';
@@ -1897,6 +1921,7 @@ async function saveSettings(){
     maintenanceMode:document.getElementById('cfg-maint').checked,
     timezone:document.getElementById('cfg-timezone').value,
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
+    hostAlerts:{enabled:document.getElementById('cfg-host-enabled').checked,...Object.fromEntries(['disk','ram','cpu','minutes'].map(k=>[k,parseInt(document.getElementById('cfg-host-'+k).value)||0]))},
     webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5},
     smtp:buildMailCfg(),
     network:{...serverCfg.network,enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),continent:document.getElementById('cfg-net-continent').value,extraBootstraps:document.getElementById('cfg-net-extra').value.split(',').map(u=>u.trim()).filter(Boolean)},
@@ -2543,9 +2568,13 @@ async function reorderSites(fromId,toId){
 // En mantenimiento no cuenta como incidencia, igual que en /status
 const isDown=s=>!s.paused&&!s.maintenance&&!statusMap[s.id]?.maintenance&&statusMap[s.id]?.up===false;
 function renderDownBar(){
-  const list=sites.filter(isDown),bar=document.getElementById('downBar');
+  const all=sites.filter(isDown),bar=document.getElementById('downBar');
+  // Cuántos arrastra cada uno, aunque la cadena sea larga
+  const root=s=>{for(let n=s,seen=new Set();;){const p=sites.find(x=>x.id===n.dependsOn);if(!p||!isDown(p)||seen.has(p.id))return n.id;seen.add(p.id);n=p;}};
+  const list=all.filter(s=>root(s)===s.id);
+  const behind={};all.forEach(s=>{const r=root(s);if(r!==s.id)behind[r]=(behind[r]||0)+1;});
   bar.style.display=list.length?'':'none';
-  bar.innerHTML=list.length?`<span><i class="ti ti-alert-circle"></i> ${list.length} caído${list.length>1?'s':''}:</span>`+list.map(s=>`<button type="button" onclick="showDetail('${s.id}')">${esc(s.name)}</button>`).join(''):'';
+  bar.innerHTML=list.length?`<span><i class="ti ti-alert-circle"></i> ${all.length} caído${all.length>1?'s':''}:</span>`+list.map(s=>`<button type="button" onclick="showDetail('${s.id}')">${esc(s.name)}${behind[s.id]?` (+${behind[s.id]} que depende${behind[s.id]>1?'n':''} de él)`:''}</button>`).join(''):'';
 }
 
 // ─── List render ───────────────────────────────────────────────────
@@ -2675,6 +2704,7 @@ function renderSiteRow(site){
   const clues=[...new Map((stack?.clues||[]).map(c=>[String(c).toLowerCase(),c])).values()].slice(0,2);
   const tags=clues.map(c=>`<span class="tag">${esc(c)}</span>`).join('');
   const siteTags=(site.tags||[]).map(t=>`<span class="tag tag-user">${esc(t)}</span>`).join('');
+  const blockedTag=s?.blockedBy?`<span class="tag" title="No avisa: depende de un servicio caído"><i class="ti ti-link"></i> por ${esc(s.blockedBy)}</span>`:'';
   const pausedTag=isPaused?'<span class="tag paused-tag"><i class="ti ti-player-pause"></i> Pausado</span>':'';
   const isMaint=site.maintenance||s?.maintenance;
   const maintTag=isMaint?'<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)"><i class="ti ti-tool"></i> Mantenimiento</span>':'';
@@ -2705,7 +2735,7 @@ function renderSiteRow(site){
       </div>
       <div class="url">${isHb?hbSummary(site,s):esc(site.url)}</div>
       <div class="row-meta">${rowMeta(site,s,upPct)}</div>
-      <div class="tags">${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
+      <div class="tags">${blockedTag}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
       ${sparkline(historyMap[site.id]||[])}
@@ -2729,6 +2759,13 @@ let _editId=null;
 let _editTags=[];
 let _editMaintWindows=[];
 
+// Cualquier otro servicio que no dependa ya de este
+function fillDepends(site){
+  const dependsOnSite=s=>{for(let n=s,seen=new Set();n?.dependsOn&&!seen.has(n.id);n=sites.find(x=>x.id===n.dependsOn)){seen.add(n.id);if(n.dependsOn===site.id)return true;}return false;};
+  const el=document.getElementById('e-depends');
+  el.innerHTML='<option value="">Nada</option>'+sites.filter(s=>s.id!==site.id&&!dependsOnSite(s)).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  el.value=site.dependsOn||'';
+}
 function editSite(id,e){
   e?.stopPropagation();
   const site=sites.find(s=>s.id===id);
@@ -2750,6 +2787,7 @@ function editSite(id,e){
   renderEditTags();
   // Advanced tab
   document.getElementById('e-interval').value=isHeartbeat(site)?'':(site.checkInterval||'');
+  fillDepends(site);
   const wh=site.webhook||{};
   document.getElementById('e-wh-enabled').checked=!!wh.enabled;
   document.getElementById('e-wh-type').value=wh.type||'discord';
@@ -2905,6 +2943,7 @@ async function saveEditSite(){
       telegramChatId:document.getElementById('e-wh-tg-chatid').value.trim(),
     },
     ntfyPriority:parseInt(document.getElementById('e-ntfy-priority').value)||null,
+    dependsOn:document.getElementById('e-depends').value,
     maintenanceWindows:_editMaintWindows,
     maintenance:document.getElementById('e-maint-general').checked,
     contentCheck:{
