@@ -11,6 +11,7 @@ Al actualizar tendrás que iniciar sesión una vez.
 
 ### Added
 - **Tema Aurora** (opcional, en Ajustes → Apariencia) para el panel y para `/status`: fondo de luces que cambia con el estado, iconos grandes y, en la página pública, anillo de servicios operativos y tarjetas en mosaico.
+- **Modo pantalla** (`/pantalla`) para una tablet o una tele: todos los servicios a la vez, sin desplazar, y aviso claro si se pierde la conexión. Con el enlace de Ajustes → Datos se ven también los ocultos.
 - **Avisos del servidor** — disco, memoria y CPU al límite, por los mismos canales que los servicios (Ajustes → Notificaciones).
 - **Dependencias entre servicios** — «depende de»: si cae el router o el proxy, avisa solo él, y el panel dice por quién cae cada uno.
 - **Recordatorios** mientras algo siga caído, **silenciar** un servicio durante horas o días y botón «Silenciar 1 h» en las notificaciones de ntfy.
@@ -31,6 +32,9 @@ Al actualizar tendrás que iniciar sesión una vez.
 - Las ventanas de mantenimiento pueden cruzar la medianoche (de 23:00 a 01:00).
 
 ### Changed
+- **La página pública ya no muestra las direcciones** de los servicios. Se recuperan en Ajustes → Apariencia → «Mostrar direcciones», siempre sin usuario, contraseña ni parámetros.
+- Las insignias `/badge/…` se piden por nombre, id o equipo completo, no por un trozo cualquiera de la dirección.
+- **Gráficas del panel** en línea: un pico aislado se recorta y se marca en vez de aplastar el resto.
 - **Móvil:** `/status` muestra estado, tiempo de respuesta y uptime; en el panel los nombres salen completos, cada tarjeta lleva esos datos y las acciones están tras «⋯».
 - **Panel más compacto:** las métricas del servidor van en una tira que oculta las que no tienen dato.
 

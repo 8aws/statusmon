@@ -1,6 +1,6 @@
 const CACHE = 'statusmon-v5.9.2';
 const FONTS_CACHE = 'statusmon-fonts-v1';
-const STATIC = ['/', '/status', '/manifest.json', '/aurora.css', '/icon-192.svg', '/icon-512.svg', '/icon-180.png'];
+const STATIC = ['/', '/status', '/manifest.json', '/aurora.css', '/pantalla', '/icon-192.svg', '/icon-512.svg', '/icon-180.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(STATIC)).then(() => self.skipWaiting()));
@@ -39,7 +39,9 @@ self.addEventListener('fetch', e => {
   if (url.origin !== self.location.origin) return;
 
   // API calls: network-first, no cache
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/releases/')) {
+  // (el RSS y las insignias también: cambian con el estado)
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/releases/')
+      || url.pathname.startsWith('/badge/') || url.pathname === '/status/rss.xml') {
     e.respondWith(
       fetch(e.request).catch(() =>
         new Response(JSON.stringify({ error: 'offline' }), { headers: { 'Content-Type': 'application/json' } })

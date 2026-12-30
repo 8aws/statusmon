@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es" data-skin="aurora" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070a1c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<title>StatusMon · Pantalla</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css" rel="stylesheet">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/aurora.css">
+<style>
+:root{--mono:'IBM Plex Mono',monospace;--sans:'Bricolage Grotesque',sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--mono);overflow:hidden}
+body.idle{cursor:none}
+.screen{position:relative;z-index:1;display:flex;flex-direction:column;gap:2vmin;height:100vh;height:100dvh;padding:max(2.4vmin,env(safe-area-inset-top)) 2.4vmin max(2vmin,env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:2vmin}
+.big-dot{width:4.4vmin;height:4.4vmin;border-radius:50%;background:var(--tone);box-shadow:0 0 4vmin var(--tone);flex-shrink:0}
+.headline{--tone:var(--up)}
+html[data-state="down"] .headline{--tone:var(--down)}
+html[data-state="maint"] .headline{--tone:var(--warn)}
+h1{font-family:var(--sans);font-weight:800;font-size:clamp(22px,5.4vmin,72px);letter-spacing:-.02em;line-height:1.05;color:var(--tone)}
+.sub{font-size:clamp(11px,1.9vmin,22px);color:var(--muted);margin-top:.6vmin}
+.clock{margin-left:auto;font-family:var(--sans);font-weight:800;font-size:clamp(22px,6vmin,84px);font-variant-numeric:tabular-nums;line-height:1}
+.full{background:var(--glass);border:1px solid var(--edge);color:var(--muted);border-radius:12px;width:40px;height:40px;font-size:20px;cursor:pointer;flex-shrink:0}
+body.idle .full,:fullscreen .full{visibility:hidden}
+.alert{display:none;background:var(--down2);border:1px solid var(--down);color:var(--down);border-radius:14px;padding:1.4vmin 2vmin;font-size:clamp(12px,2.2vmin,24px);font-weight:600}
+.alert.show{display:block}
+.alert.soft{background:var(--warn2);border-color:var(--warn);color:var(--warn)}
+.grid{flex:1;min-height:0;display:grid;gap:1.4vmin;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));grid-auto-rows:minmax(var(--row-min,0px),1fr);overflow:auto}
+body.stale .grid{opacity:.35;filter:grayscale(.8)}
+.tile{container-type:size;--tone:var(--muted);min-height:0;border-radius:clamp(12px,2vmin,26px);border:1px solid color-mix(in srgb,var(--tone) 38%,transparent);
+  background:radial-gradient(130% 110% at 100% 0%,color-mix(in srgb,var(--tone) 30%,transparent),transparent 65%),var(--glass)}
+.tile.up{--tone:var(--up)}.tile.maintenance{--tone:var(--warn)}
+.tile.down{--tone:var(--down);border:2px solid var(--down);background:linear-gradient(150deg,color-mix(in srgb,var(--down) 55%,var(--s1)),color-mix(in srgb,var(--down) 22%,var(--s1)));animation:alarm 2.2s ease-in-out infinite}
+@keyframes alarm{50%{box-shadow:0 0 5vmin -1vmin var(--down)}}
+.inner{height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:4cqh;padding:8cqh 5cqw;overflow:hidden}
+.name{display:flex;align-items:center;gap:.5em;font-family:var(--sans);font-weight:800;font-size:clamp(13px,min(17cqh,8cqw),56px);line-height:1.1;min-width:0}
+.name i{color:var(--tone);flex-shrink:0}
+.name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.facts{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 1.1em;font-size:clamp(10px,min(9.5cqh,4.6cqw),30px);color:var(--muted)}
+.facts b{font-family:var(--sans);font-size:1.7em;color:var(--tone)}
+.tile.down .facts,.tile.down .facts b,.tile.down .name i{color:var(--text)}
+.bars{display:flex;gap:2px;height:16cqh;min-height:8px}
+.bars span{flex:1;border-radius:99px;background:var(--up)}
+.bars .some{background:var(--warn)}.bars .bad{background:var(--down)}.bars .none{background:var(--muted);opacity:.2}
+.tile.down .bars span:not(.none){background:var(--text);opacity:.45}.tile.down .bars span.bad{opacity:1}
+@container (max-height:130px){.bars{display:none}.inner{justify-content:center;gap:8cqh}}
+.empty{grid-column:1/-1;align-self:center;text-align:center;color:var(--muted);font-size:clamp(14px,2.6vmin,28px)}
+@media(prefers-reduced-motion:reduce){.tile.down{animation:none}}
+</style>
+</head>
+<body>
+<div class="screen">
+  <header class="headline">
+    <span class="big-dot"></span>
+    <div><h1 id="title">Cargando…</h1><div class="sub" id="sub"></div></div>
+    <div class="clock" id="clock"></div>
+    <button type="button" class="full" id="full" title="Pantalla completa" aria-label="Pantalla completa"><i class="ti ti-maximize"></i></button>
+  </header>
+  <div class="alert" id="alert" role="status"></div>
+  <main class="grid" id="grid"></main>
+</div>
+<script>
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const $ = id => document.getElementById(id);
+const tag = new URLSearchParams(location.search).get('tag') || '';
+// La llave del enlace va tras «#»: el navegador no la envía en la dirección
+const linkKey = location.hash.slice(1);
+const ICONS = { web: 'ti-world', task: 'ti-clock-check', tcp: 'ti-plug-connected', ssl: 'ti-certificate', dns: 'ti-sitemap' };
+const RANK = { down: 0, maintenance: 1, pending: 2, up: 3 };
+let data = null, lastOk = 0;
+
+const span = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`; };
+const time = ts => new Date(ts).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+
+function request(token) {
+  return fetch('/api/integration/wall' + (tag ? `?tag=${encodeURIComponent(tag)}` : ''), {
+    cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function load() {
+  let note = '';
+  try {
+    const session = localStorage.getItem('sm_token') || '';
+    let res = await request(linkKey || session);
+    if (res.status === 401 && linkKey) {
+      data = null;
+      $('grid').innerHTML = '';
+      $('title').textContent = 'Enlace no válido';
+      $('sub').textContent = 'Copia uno nuevo en Ajustes → Datos';
+      $('alert').className = 'alert';
+      return;
+    }
+    if (res.status === 401) {
+      res = await request('');
+      note = 'Tu sesión ha caducado: solo se ven los servicios públicos.';
+    }
+    const body = await res.json();
+    if (!res.ok || !Array.isArray(body.services)) throw new Error();
+    data = body;
+    lastOk = Date.now();
+    if (!note && data.scope === 'public') note = 'Solo se ven los servicios públicos.';
+    render();
+    document.body.classList.remove('stale');
+    $('alert').textContent = note;
+    $('alert').className = note ? 'alert show soft' : 'alert';
+    layout();
+  } catch {
+    // Unos datos viejos en la pared no pueden parecer actuales
+    document.body.classList.add('stale');
+    $('alert').textContent = lastOk ? `Sin conexión con StatusMon. Lo que ves es de las ${time(lastOk)}.` : 'Sin conexión con StatusMon.';
+    $('alert').className = 'alert show';
+  }
+}
+
+function tile(s) {
+  const word = { up: 'OK', down: 'CAÍDO', maintenance: 'Mantenimiento', pending: 'Pendiente' }[s.state];
+  const facts = [`<b>${word}</b>`];
+  if (s.state === 'down' && s.since) facts.push(`desde hace ${span(Date.now() - s.since)}`);
+  else if (s.state === 'up' && s.responseTime != null) facts.push(`${Math.round(s.responseTime)} ms`);
+  if (s.uptime24h != null) facts.push(`${(Math.floor(s.uptime24h * 10) / 10).toLocaleString('es')} % 24 h`);
+  const bars = (s.days || []).map(d => `<span class="${d == null ? 'none' : d === 100 ? '' : d >= 95 ? 'some' : 'bad'}"></span>`).join('');
+  return `<div class="tile ${s.state}"><div class="inner">
+    <div class="name"><i class="ti ${ICONS[s.kind] || 'ti-dots'}"></i><span>${esc(s.name)}</span></div>
+    <div class="facts">${facts.map(f => `<span>${f}</span>`).join('')}</div>
+    <div class="bars" aria-hidden="true">${bars}</div>
+  </div></div>`;
+}
+
+function render() {
+  const list = [...data.services].sort((a, b) => RANK[a.state] - RANK[b.state] || a.name.localeCompare(b.name, 'es', { numeric: true }));
+  const down = list.filter(s => s.state === 'down').length;
+  const up = list.filter(s => s.state === 'up').length;
+  document.documentElement.dataset.state = data.maintenanceMode ? 'maint' : down ? 'down' : 'ok';
+  $('title').textContent = data.maintenanceMode ? 'Mantenimiento en curso'
+    : down ? `${down} ${down === 1 ? 'servicio caído' : 'servicios caídos'}`
+    : list.length ? 'Todo en marcha' : 'Sin servicios';
+  $('sub').textContent = `${data.title} · ${up} de ${list.length} operativos`;
+  document.title = down ? `(${down}) ${data.title}` : data.title;
+  $('grid').innerHTML = list.length ? list.map(tile).join('') : '<div class="empty">No hay nada que mostrar aquí.</div>';
+}
+
+// Cuántas columnas para que todo quepa sin desplazar, con las fichas lo más grandes posible
+function layout() {
+  const grid = $('grid'), n = data?.services.length;
+  if (!n) return;
+  const W = grid.clientWidth, H = grid.clientHeight;
+  let best = { cols: 1, score: 0, rowHeight: 0 };
+  for (let cols = 1; cols <= Math.min(n, 12); cols++) {
+    const rows = Math.ceil(n / cols), w = W / cols, h = H / rows;
+    const score = Math.min(w / 1.8, h);
+    if (score > best.score) best = { cols, score, rowHeight: h };
+  }
+  // Demasiados para una pantalla: fichas legibles y se desplaza
+  const crowded = best.rowHeight < 82 || W / best.cols < 170;
+  grid.style.setProperty('--cols', crowded ? Math.max(1, Math.floor(W / 220)) : best.cols);
+  grid.style.setProperty('--row-min', crowded ? '92px' : '0px');
+}
+
+function tick() {
+  $('clock').textContent = new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+$('full').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+});
+
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add('idle'), 4000);
+}
+['mousemove', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+
+// Que la tablet no se apague (solo en HTTPS; si no, se ajusta en el aparato)
+const keepAwake = () => { if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').catch(() => {}); };
+document.addEventListener('visibilitychange', () => { keepAwake(); if (document.visibilityState === 'visible') load(); });
+addEventListener('resize', layout);
+addEventListener('hashchange', () => location.reload());
+
+keepAwake(); wake(); tick(); load();
+setInterval(tick, 1000);
+setInterval(load, 15000);
+</script>
+</body>
+</html>

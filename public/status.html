@@ -436,7 +436,7 @@ function render(data) {
         <div class="inc-dot"></div>
         <div>
           <div class="inc-name">${esc(s.name)}</div>
-          <div class="inc-since">${s.type === 'heartbeat' ? 'Tarea programada' : esc(s.url)} · Detectado ${timeAgo(s.lastCheck)}</div>
+          <div class="inc-since">${s.type === 'heartbeat' ? 'Tarea programada · ' : s.url ? esc(s.url) + ' · ' : ''}Detectado ${timeAgo(s.lastCheck)}</div>
         </div>
       </div>`).join('');
   } else {
@@ -494,7 +494,7 @@ function render(data) {
       <div class="s-dot ${dotCls}"></div>
       <div class="s-info">
         <div class="name"><span class="kind-ico kind-${s.kind || 'web'}" title="${(KINDS[s.kind] || KINDS.web).label}" role="img" aria-label="${(KINDS[s.kind] || KINDS.web).label}"><i class="ti ${(KINDS[s.kind] || KINDS.web).icon}"></i></span><span>${esc(s.name)}</span></div>
-        <div class="url">${isHb ? 'Tarea programada' : esc(s.url)}</div>
+        ${isHb || s.url ? `<div class="url">${isHb ? 'Tarea programada' : esc(s.url)}</div>` : ''}
         ${tags ? `<div class="tags">${tags}</div>` : ''}
       </div>
       <div class="s-metric m-state">

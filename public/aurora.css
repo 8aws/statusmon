@@ -107,6 +107,9 @@ html[data-skin="aurora"] .site-row:hover{transform:translateY(-2px);border-color
 @keyframes au-alarm{50%{box-shadow:0 0 26px -4px var(--down)}}
 html[data-skin="aurora"] .site-info .name{font-size:15px;font-weight:800}
 html[data-skin="aurora"] .sparkline{height:30px;gap:2px}
+html[data-skin="aurora"] .spark{height:34px;overflow:visible}
+html[data-skin="aurora"] .spark .sk-line{stroke-width:2;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--up) 70%,transparent))}
+html[data-skin="aurora"] .spark .sk-area{opacity:.24}
 html[data-skin="aurora"] .sp-bar{border-radius:99px;transform-origin:bottom;scale:1 1.36}
 html[data-skin="aurora"] .sp-bar.up{opacity:1;background:linear-gradient(to top,color-mix(in srgb,var(--up) 25%,transparent),var(--up))}
 html[data-skin="aurora"] .sp-bar.down{opacity:1;box-shadow:0 0 8px var(--down)}

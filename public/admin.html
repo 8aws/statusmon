@@ -172,6 +172,16 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .trend-arrow.degrading{color:var(--down)}
 .trend-arrow.stable{color:var(--border2)}
 .sparkline-wrap{display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.spark{display:block;width:100%;height:24px}
+.spark path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.spark .sk-line{stroke:var(--up);stroke-width:1.6}
+.spark .sk-area{fill:var(--up);opacity:.16}
+.spark .sk-dot{stroke:var(--up);stroke-width:4}
+.spark .sk-peak{stroke:var(--warn);stroke-width:5}
+.spark .sk-down{stroke:var(--down);stroke-width:3}
+.sk-hit rect{fill:transparent}
+.wall-link{text-decoration:none}
+@media(max-width:600px){.wall-link{display:none}}
 .uptime24-bar{display:flex;gap:0.5px;height:3px;overflow:hidden;border-radius:2px}
 .ub-seg{flex:1;min-width:0;border-radius:1px}
 .ub-seg.up{background:var(--up);opacity:.7}
@@ -496,6 +506,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       <button class="refresh-btn" id="refreshBtn" onclick="forceRefresh()" title="Forzar comprobación ahora"><i class="ti ti-refresh"></i> <span id="countdown">–</span></button>
       <span id="lastCheckInfo" style="font-size:9px;color:var(--muted)">–</span>
     </div>
+    <a class="btn-icon wall-link" href="/pantalla" target="_blank" title="Modo pantalla, para una tablet o una tele" aria-label="Modo pantalla"><i class="ti ti-device-tv"></i></a>
     <button class="btn-icon" onclick="openSettings()" title="Ajustes"><i class="ti ti-settings"></i></button>
     <a class="btn-icon" href="/status" target="_blank" title="Vista pública" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-external-link"></i></a>
     <a class="btn-icon" href="/about" title="Acerca de StatusMon, pronto StatusVerse" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-help"></i></a>
@@ -1050,7 +1061,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           <div id="tfa-recovery" style="display:none;margin-top:8px">
             <div class="setting-sub" style="margin-bottom:6px;color:var(--warn)">Guarda estos códigos en un sitio seguro: cada uno sirve una vez si pierdes el móvil. No se volverán a mostrar.</div>
             <pre id="tfa-codes" style="font-size:13px;background:var(--faint);border:1px solid var(--border);border-radius:8px;padding:10px;user-select:all;columns:2"></pre>
-            <button type="button" class="btn btn-sm" onclick="navigator.clipboard?.writeText(document.getElementById('tfa-codes').textContent).then(()=>showToast('Copiados','ok'))">Copiar</button>
+            <button type="button" class="btn btn-sm" onclick="copyText(document.getElementById('tfa-codes').textContent,'Códigos copiados')">Copiar</button>
           </div>
           <div style="margin-top:12px">
             <div class="setting-row">
@@ -1122,10 +1133,11 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 
       <div class="settings-section">
         <div class="settings-section-title">Prometheus y Home Assistant</div>
-        <div class="setting-sub" style="margin-bottom:10px">Con un token, otras herramientas pueden leer el estado de todos tus servicios (solo leer).</div>
+        <div class="setting-sub" style="margin-bottom:10px">Con un token, otras herramientas pueden leer el estado de todos tus servicios (solo leer). El enlace de pantalla lo lleva: quien lo tenga ve nombres y estados.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-sm" id="api-token-new" onclick="newApiToken()">Crear token</button>
-          <button class="btn btn-sm" id="api-token-copy" onclick="navigator.clipboard?.writeText(serverCfg.apiToken).then(()=>showToast('Token copiado','ok'))">Copiar token</button>
+          <button class="btn btn-sm" id="api-token-copy" onclick="copyText(serverCfg.apiToken,'Token copiado')">Copiar token</button>
+          <button class="btn btn-sm" id="api-wall-copy" onclick="copyText(location.origin+'/pantalla#'+serverCfg.apiToken,'Enlace copiado')">Copiar enlace de pantalla</button>
           <button class="btn btn-sm" id="api-token-del" onclick="deleteApiToken()">Quitar</button>
         </div>
         <pre id="api-token-help" style="font-size:11px;color:var(--muted);background:var(--faint);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:10px;white-space:pre-wrap;word-break:break-all"></pre>
@@ -1324,6 +1336,10 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         <div class="setting-row">
           <div><div class="setting-label">Mostrar TTFB</div></div>
           <label class="toggle"><input type="checkbox" id="sp-show-ttfb" checked><span class="toggle-slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div><div class="setting-label">Mostrar direcciones</div><div class="setting-sub">La URL bajo cada nombre. Nunca se publican usuario, contraseña ni parámetros</div></div>
+          <label class="toggle"><input type="checkbox" id="sp-show-url"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div><div class="setting-label">Mostrar incidencias</div><div class="setting-sub">Lista de los últimos 30 días y canal RSS en /status/rss.xml</div></div>
@@ -2104,6 +2120,7 @@ async function saveSettings(){
       showTtfb:document.getElementById('sp-show-ttfb').checked,
       showUptime:document.getElementById('sp-show-uptime').checked,
       showIncidents:document.getElementById('sp-show-incidents').checked,
+      showUrl:document.getElementById('sp-show-url').checked,
       skin:document.getElementById('sp-skin').value,
     },
     autoBackupInterval:parseInt(document.getElementById('cfg-auto-backup').value)||0,
@@ -2138,17 +2155,17 @@ async function importKuma(input){
 function showApiToken(){
   const t=serverCfg.apiToken;
   document.getElementById('api-token-new').textContent=t?'Cambiar token':'Crear token';
-  ['api-token-copy','api-token-del','api-token-help'].forEach(id=>document.getElementById(id).style.display=t?'':'none');
+  ['api-token-copy','api-wall-copy','api-token-del','api-token-help'].forEach(id=>document.getElementById(id).style.display=t?'':'none');
   if(t)document.getElementById('api-token-help').textContent=`Token: ${t}\n\n# Prometheus\n- job_name: statusmon\n  authorization: { credentials: "${t}" }\n  static_configs: [{ targets: ["${location.host}"] }]\n\n# Home Assistant (configuration.yaml)\nrest:\n  - resource: ${location.origin}/api/integration/status\n    headers: { Authorization: "Bearer ${t}" }\n    sensor:\n      - name: StatusMon caídos\n        value_template: "{{ value_json.down }}"`;
 }
 async function newApiToken(){
-  if(serverCfg.apiToken&&!confirm('¿Cambiar el token? Lo que use el actual dejará de funcionar.'))return;
+  if(serverCfg.apiToken&&!confirm('¿Cambiar el token? Lo que use el actual, incluidos los enlaces de pantalla, dejará de funcionar.'))return;
   const res=await apiFetch('/api/integration-token',{method:'POST',headers:authHeaders()});
   if(!res.ok)return showToast('No se pudo crear','error');
   serverCfg.apiToken=(await res.json()).token;showApiToken();
 }
 async function deleteApiToken(){
-  if(!confirm('¿Quitar el token? Prometheus y Home Assistant dejarán de poder leer.'))return;
+  if(!confirm('¿Quitar el token? Prometheus, Home Assistant y los enlaces de pantalla dejarán de poder leer.'))return;
   const res=await apiFetch('/api/integration-token',{method:'DELETE',headers:authHeaders()});
   if(res.ok){delete serverCfg.apiToken;showApiToken();}
 }
@@ -2206,6 +2223,7 @@ function loadStatusPageTab(){
   document.getElementById('sp-show-ttfb').checked=sp.showTtfb!==false;
   document.getElementById('sp-show-uptime').checked=sp.showUptime!==false;
   document.getElementById('sp-show-incidents').checked=sp.showIncidents!==false;
+  document.getElementById('sp-show-url').checked=sp.showUrl===true;
   _spCardStyle=sp.cardStyle||'default';
   updateCardStyleBtns();
   // Bind color pickers ↔ hex inputs
@@ -2703,12 +2721,35 @@ function fillNas(){
 }
 
 // ─── Sparkline ─────────────────────────────────────────────────────
+// Hasta dónde llega la escala: un pico aislado se recorta (y se marca) para que
+// no aplaste el resto de la gráfica
+function chartTop(times){
+  const sorted=[...times].sort((a,b)=>a-b);
+  const usual=sorted[Math.floor((sorted.length-1)*0.75)];
+  return Math.max(Math.min(sorted[sorted.length-1],usual*1.8),1);
+}
+const pointText=e=>`${fmtDate(e.ts)}: ${e.up?(e.responseTime==null?'OK':fmt(e.responseTime)):'CAÍDO'}`;
 function sparkline(h){
-  const data=h.slice(-18);if(!data.length)return'';
-  const times=data.filter(e=>e.up&&e.responseTime!=null).map(e=>e.responseTime).sort((a,b)=>a-b);
-  const p95=times.length?times[Math.floor(times.length*0.95)]:1;
-  const max=Math.max(p95,1);
-  return'<div class="sparkline">'+data.map(e=>{const bh=e.up?(e.responseTime==null?12:Math.max(3,Math.round(e.responseTime/max*22))):22;return`<div class="sp-bar ${e.up?'up':'down'}" style="height:${bh}px" title="${fmtDate(e.ts)}: ${e.up?(e.responseTime==null?'OK':fmt(e.responseTime)):'CAÍDO'}"></div>`;}).join('')+'</div>';
+  const data=h.slice(-30);if(!data.length)return'';
+  const times=data.filter(e=>e.up&&e.responseTime!=null).map(e=>e.responseTime);
+  // Las tareas no miden tiempos: una barra por señal
+  if(!times.length)return'<div class="sparkline">'+data.map(e=>`<div class="sp-bar ${e.up?'up':'down'}" style="height:${e.up?12:22}px" title="${pointText(e)}"></div>`).join('')+'</div>';
+  const W=100,H=30,top=chartTop(times),step=W/data.length;
+  const x=i=>+(step*(i+0.5)).toFixed(2),y=v=>+(H-2-Math.min(v/top,1)*(H-5)).toFixed(2);
+  const runs=[[]];let marks='',hits='';
+  data.forEach((e,i)=>{
+    hits+=`<rect x="${(step*i).toFixed(2)}" y="0" width="${step.toFixed(2)}" height="${H}"><title>${pointText(e)}</title></rect>`;
+    if(!e.up){runs.push([]);marks+=`<path class="sk-down" d="M${x(i)} 1V${H}"/>`;return;}
+    if(e.responseTime==null)return;
+    runs[runs.length-1].push([x(i),y(e.responseTime)]);
+    if(e.responseTime>top)marks+=`<path class="sk-peak" d="M${x(i)} ${y(e.responseTime)}h.01"/>`;
+  });
+  const shapes=runs.filter(r=>r.length).map(r=>{
+    if(r.length===1)return`<path class="sk-dot" d="M${r[0][0]} ${r[0][1]}h.01"/>`;
+    const line='M'+r.map(p=>p.join(' ')).join('L');
+    return`<path class="sk-area" d="${line}V${H}H${r[0][0]}Z"/><path class="sk-line" d="${line}"/>`;
+  }).join('');
+  return`<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tiempos de respuesta recientes">${shapes}${marks}<g class="sk-hit">${hits}</g></svg>`;
 }
 function uptime24BarHtml(h){
   if(!h||!h.length)return'';
@@ -4359,14 +4400,16 @@ async function clearPushSubscriptions() {
 }
 
 // ─── Copiar URL heartbeat ───────────────────────────────────────────
+// En HTTP por LAN el navegador no expone el portapapeles
+function copyText(text, done, label = 'Copia esto:') {
+  const manual = () => prompt(label, text);
+  if (!navigator.clipboard) return manual();
+  navigator.clipboard.writeText(text).then(() => showToast(done, 'ok', 2500)).catch(manual);
+}
 function copyHeartbeatUrl(id) {
   const site = sites.find(s => s.id === id);
   if (!site?.pingToken) return;
-  const url = pingUrl(site);
-  // En HTTP por LAN el navegador no expone el portapapeles
-  const manual = () => prompt('Copia esta URL de ping:', url);
-  if (!navigator.clipboard) return manual();
-  navigator.clipboard.writeText(url).then(() => showToast('URL de ping copiada', 'ok', 2500)).catch(manual);
+  copyText(pingUrl(site), 'URL de ping copiada', 'Copia esta URL de ping:');
 }
 
 // ─── Correo ────────────────────────────────────────────────────────

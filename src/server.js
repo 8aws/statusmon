@@ -2042,11 +2042,23 @@ app.get('/api/status', (req, res) => {
 });
 
 // Public status (no sensitive data)
+// Lo que se publica de una dirección: nada, salvo que se pida; y aun entonces,
+// sin usuario, contraseña ni parámetros
+function publicAddress(site, show) {
+  if (!show || hb.isHeartbeat(site)) return null;
+  try {
+    const u = new URL(site.url);
+    u.username = ''; u.password = ''; u.search = ''; u.hash = '';
+    return u.href.replace(/\/$/, '');
+  } catch { return null; }
+}
+
 app.get('/api/status/public', (req, res) => {
   const tag = req.query.tag || null;
   const { sites } = loadSites();
   const pub = {};
   const today = dayOf(Date.now());
+  const showUrl = loadConfig().statusPage?.showUrl === true;
   Object.entries(status).forEach(([id, s]) => {
     const site = sites.find(si => si.id === id);
     if (!site) return;
@@ -2054,7 +2066,7 @@ app.get('/api/status/public', (req, res) => {
     if (tag && tag !== 'all' && !(site.tags || []).some(t => t.toLowerCase() === tag.toLowerCase())) return;
     const st = publicStats(id);
     pub[id] = {
-      kind: siteKind(site), up: s.up, pending: !!s.pending, name: s.name, url: s.url, lastCheck: s.lastCheck,
+      kind: siteKind(site), up: s.up, pending: !!s.pending, name: s.name, url: publicAddress(site, showUrl), lastCheck: s.lastCheck,
       ...(hb.isHeartbeat(site) ? { type: 'heartbeat', lastPing: s.lastPing || null } : {}),
       statusCode: s.statusCode, tags: site.tags || [],
       maintenance: !!site.maintenance || inMaintenanceWindow(site),
@@ -2815,13 +2827,16 @@ app.delete('/api/integration-token', (req, res) => {
 });
 // Sin token creado no hay nada; con él, solo por la cabecera (no en la URL,
 // que acaba en los registros)
+const bearerOf = req => /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1] || '';
+function tokenMatches(given, token) {
+  const hash = v => crypto.createHash('sha256').update(String(v)).digest();
+  return !!token && crypto.timingSafeEqual(hash(given), hash(token));
+}
 function withToken(handler) {
   return (req, res) => {
     const token = loadConfig().apiToken;
     if (!token) return res.status(404).json({ error: 'Not found' });
-    const hash = v => crypto.createHash('sha256').update(String(v)).digest();
-    const given = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1] || '';
-    if (!crypto.timingSafeEqual(hash(given), hash(token))) return res.status(401).json({ error: 'Token no válido' });
+    if (!tokenMatches(bearerOf(req), token)) return res.status(401).json({ error: 'Token no válido' });
     res.setHeader('Cache-Control', 'no-store');
     handler(req, res);
   };
@@ -2841,6 +2856,39 @@ function integrationRows() {
 }
 app.get('/api/integration/status', withToken((req, res) => res.json(integrations.summary(integrationRows(), APP_VERSION))));
 app.get('/metrics', withToken((req, res) => res.type('text/plain; version=0.0.4; charset=utf-8').send(integrations.prometheus(integrationRows(), APP_VERSION))));
+
+// ─── Modo pantalla ────────────────────────────────────────────────
+// Para una tablet o una tele: con sesión o con el token del enlace se ve todo;
+// sin ellos, lo mismo que en la página pública. Nunca lleva direcciones
+app.get('/api/integration/wall', (req, res) => {
+  const cfg = loadConfig();
+  if (configUnreadable) return res.status(503).json({ error: CONFIG_ERROR });
+  const given = bearerOf(req);
+  const open = !cfg.auth?.enabled || !cfg.auth?.passwordHash;
+  const all = open || tokenMatches(given, cfg.apiToken) || validSession(req, cfg);
+  if (given && !all) return res.status(401).json({ error: 'No válido' });
+  const page = cfg.statusPage || {};
+  const tag = typeof req.query.tag === 'string' ? req.query.tag.toLowerCase() : '';
+  const sites = new Map(loadSites().sites
+    .filter(s => !s.paused && (all || s.public !== false) && (!tag || (s.tags || []).some(t => t.toLowerCase() === tag)))
+    .map(s => [s.id, s]));
+  const today = dayOf(Date.now());
+  const services = integrationRows().filter(r => sites.has(r.id)).map(r => {
+    let days = daily.lastDays(dailyStats, r.id, today).slice(-30);
+    let { uptime24h, responseTime } = r;
+    // Lo que la página pública oculta, aquí tampoco sale sin permiso
+    if (!all && page.showUptime === false) {
+      uptime24h = null;
+      days = days.map(d => d == null ? null : d === 100 ? 100 : d >= 95 ? 99 : 0);
+    }
+    if (!all && page.showTtfb === false) responseTime = null;
+    const since = r.state === 'down' && (all || page.showIncidents !== false)
+      ? incidents.find(i => i.id === r.id && i.end === null)?.start ?? null : null;
+    return { id: r.id, name: r.name, kind: r.kind, state: r.state, responseTime, uptime24h, days, since };
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ scope: all ? 'all' : 'public', title: page.title || 'Estado de los servicios', maintenanceMode: !!cfg.maintenanceMode, services });
+});
 
 // ─── Public status-page theme (no auth needed) ────────────────────
 app.get('/api/status-theme', (req, res) => {
@@ -3319,10 +3367,12 @@ app.get('/badge/:name', (req, res) => {
   // Find site by name (case-insensitive) or id
   const { sites } = loadSites();
   // Los sitios ocultos no existen para el público
+  // Por nombre, id o equipo completo: buscar trozos de la dirección permitiría
+  // adivinarla letra a letra
+  const hostOf = url => { try { return new URL(url).hostname.toLowerCase(); } catch { return null; } };
+  const wanted = name.toLowerCase();
   const site = sites.filter(s => s.public !== false).find(s =>
-    s.name.toLowerCase() === name.toLowerCase() ||
-    s.id === name ||
-    (s.url && s.url.toLowerCase().includes(name.toLowerCase()))
+    s.name.toLowerCase() === wanted || s.id === name || [wanted, `www.${wanted}`].includes(hostOf(s.url))
   );
   const s = site ? status[site.id] : null;
   const up = s ? s.up : null;
@@ -3665,6 +3715,7 @@ app.get('/releases/latest', (req, res) => {
 });
 
 // Widget (embeddable iframe)
+app.get('/pantalla', (req, res) => res.sendFile(path.join(__dirname, '../public/wall.html')));
 app.get('/widget', (req, res) => res.sendFile(path.join(__dirname, '../public/widget.html')));
 app.get('/widget/:tag', (req, res) => res.sendFile(path.join(__dirname, '../public/widget.html')));
 
