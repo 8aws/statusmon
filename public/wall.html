@@ -68,6 +68,8 @@ body.stale .grid{opacity:.35;filter:grayscale(.8)}
   <div class="alert" id="alert" role="status"></div>
   <main class="grid" id="grid"></main>
 </div>
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
 <script>
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const $ = id => document.getElementById(id);
@@ -79,7 +81,7 @@ const RANK = { down: 0, maintenance: 1, pending: 2, up: 3 };
 let data = null, lastOk = 0;
 
 const span = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`; };
-const time = ts => new Date(ts).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+const time = ts => new Date(ts).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' });
 
 function request(token) {
   return fetch('/api/integration/wall' + (tag ? `?tag=${encodeURIComponent(tag)}` : ''), {
@@ -95,20 +97,20 @@ async function load() {
     if (res.status === 401 && linkKey) {
       data = null;
       $('grid').innerHTML = '';
-      $('title').textContent = 'Enlace no válido';
-      $('sub').textContent = 'Copia uno nuevo en Ajustes → Datos';
+      $('title').textContent = _t('Enlace no válido');
+      $('sub').textContent = _t('Copia uno nuevo en Ajustes → Datos');
       $('alert').className = 'alert';
       return;
     }
     if (res.status === 401) {
       res = await request('');
-      note = 'Tu sesión ha caducado: solo se ven los servicios públicos.';
+      note = _t('Tu sesión ha caducado: solo se ven los servicios públicos.');
     }
     const body = await res.json();
     if (!res.ok || !Array.isArray(body.services)) throw new Error();
     data = body;
     lastOk = Date.now();
-    if (!note && data.scope === 'public') note = 'Solo se ven los servicios públicos.';
+    if (!note && data.scope === 'public') note = _t('Solo se ven los servicios públicos.');
     render();
     document.body.classList.remove('stale');
     $('alert').textContent = note;
@@ -117,17 +119,17 @@ async function load() {
   } catch {
     // Unos datos viejos en la pared no pueden parecer actuales
     document.body.classList.add('stale');
-    $('alert').textContent = lastOk ? `Sin conexión con StatusMon. Lo que ves es de las ${time(lastOk)}.` : 'Sin conexión con StatusMon.';
+    $('alert').textContent = lastOk ? _t('Sin conexión con StatusMon. Lo que ves es de las {0}.', time(lastOk)) : _t('Sin conexión con StatusMon.');
     $('alert').className = 'alert show';
   }
 }
 
 function tile(s) {
-  const word = { up: 'OK', down: 'CAÍDO', maintenance: 'Mantenimiento', pending: 'Pendiente' }[s.state];
+  const word = { up: 'OK', down: _t('CAÍDO'), maintenance: _t('Mantenimiento'), pending: _t('Pendiente') }[s.state];
   const facts = [`<b>${word}</b>`];
-  if (s.state === 'down' && s.since) facts.push(`desde hace ${span(Date.now() - s.since)}`);
+  if (s.state === 'down' && s.since) facts.push(_t('desde hace {0}', span(Date.now() - s.since)));
   else if (s.state === 'up' && s.responseTime != null) facts.push(`${Math.round(s.responseTime)} ms`);
-  if (s.uptime24h != null) facts.push(`${(Math.floor(s.uptime24h * 10) / 10).toLocaleString('es')} % 24 h`);
+  if (s.uptime24h != null) facts.push(`${(Math.floor(s.uptime24h * 10) / 10).toLocaleString(I18N.locale)} % 24 h`);
   const bars = (s.days || []).map(d => `<span class="${d == null ? 'none' : d === 100 ? '' : d >= 95 ? 'some' : 'bad'}"></span>`).join('');
   return `<div class="tile ${s.state}"><div class="inner">
     <div class="name"><i class="ti ${ICONS[s.kind] || 'ti-dots'}"></i><span>${esc(s.name)}</span></div>
@@ -137,16 +139,16 @@ function tile(s) {
 }
 
 function render() {
-  const list = [...data.services].sort((a, b) => RANK[a.state] - RANK[b.state] || a.name.localeCompare(b.name, 'es', { numeric: true }));
+  const list = [...data.services].sort((a, b) => RANK[a.state] - RANK[b.state] || a.name.localeCompare(b.name, I18N.locale, { numeric: true }));
   const down = list.filter(s => s.state === 'down').length;
   const up = list.filter(s => s.state === 'up').length;
   document.documentElement.dataset.state = data.maintenanceMode ? 'maint' : down ? 'down' : 'ok';
-  $('title').textContent = data.maintenanceMode ? 'Mantenimiento en curso'
-    : down ? `${down} ${down === 1 ? 'servicio caído' : 'servicios caídos'}`
-    : list.length ? 'Todo en marcha' : 'Sin servicios';
-  $('sub').textContent = `${data.title} · ${up} de ${list.length} operativos`;
+  $('title').textContent = data.maintenanceMode ? _t('Mantenimiento en curso')
+    : down ? `${down} ${down === 1 ? _t('servicio caído') : _t('servicios caídos')}`
+    : list.length ? _t('Todo en marcha') : _t('Sin servicios');
+  $('sub').textContent = _t('{0} · {1} de {2} operativos', data.title, up, list.length);
   document.title = down ? `(${down}) ${data.title}` : data.title;
-  $('grid').innerHTML = list.length ? list.map(tile).join('') : '<div class="empty">No hay nada que mostrar aquí.</div>';
+  $('grid').innerHTML = list.length ? list.map(tile).join('') : `<div class="empty">${_t('No hay nada que mostrar aquí.')}</div>`;
 }
 
 // Cuántas columnas para que todo quepa sin desplazar, con las fichas lo más grandes posible
@@ -167,7 +169,7 @@ function layout() {
 }
 
 function tick() {
-  $('clock').textContent = new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false });
+  $('clock').textContent = new Date().toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 $('full').addEventListener('click', () => {

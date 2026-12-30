@@ -48,6 +48,7 @@ h2{font-family:var(--sans);font-size:17px;font-weight:700;color:#fff;margin-bott
 </head>
 <body data-page="login">
 <div class="card">
+  <div style="text-align:right"><span data-lang-picker></span></div>
   <div class="logo">
     <div class="logo-mark">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
@@ -98,6 +99,8 @@ h2{font-family:var(--sans);font-size:17px;font-weight:700;color:#fff;margin-bott
   </div>
 </div>
 
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
 <script>
 // Solo a una página de este mismo sitio: el valor viene en la URL
 const redirect = (() => {
@@ -125,7 +128,7 @@ async function doLogin() {
   const pass = document.getElementById('password').value;
   if (!pass) return;
   const btn = document.getElementById('loginBtn');
-  btn.disabled = true; btn.textContent = 'Verificando…';
+  btn.disabled = true; btn.textContent = _t('Verificando…');
   const res = await fetch('/api/auth/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password: pass, code: document.getElementById('code').value })
@@ -136,7 +139,7 @@ async function doLogin() {
     const input = document.getElementById('code');
     input.value = ''; setTimeout(() => input.focus(), 0);
   }
-  btn.disabled = false; btn.textContent = 'Entrar';
+  btn.disabled = false; btn.textContent = _t('Entrar');
 
   if (data.ok) {
     localStorage.setItem('sm_token', data.token);
@@ -147,11 +150,11 @@ async function doLogin() {
     document.getElementById('loginError').classList.add('show');
     startLockTimer(data.remaining);
   } else {
-    document.getElementById('loginError').textContent = data.error || 'Error desconocido';
+    document.getElementById('loginError').textContent = data.error || _t('Error desconocido');
     document.getElementById('loginError').classList.add('show');
     if (data.attemptsLeft !== undefined) {
       const ai = document.getElementById('attemptsInfo');
-      ai.textContent = `Intentos restantes: ${data.attemptsLeft}`;
+      ai.textContent = _t('Intentos restantes: {0}', data.attemptsLeft);
       ai.classList.add('show');
     }
   }
@@ -174,8 +177,8 @@ async function doSetup() {
   const p = document.getElementById('newPass').value;
   const c = document.getElementById('confirmPass').value;
   const err = document.getElementById('setupError');
-  if (p.length < 6) { err.textContent = 'Mínimo 6 caracteres'; err.classList.add('show'); return; }
-  if (p !== c) { err.textContent = 'Las contraseñas no coinciden'; err.classList.add('show'); return; }
+  if (p.length < 6) { err.textContent = _t('Mínimo 6 caracteres'); err.classList.add('show'); return; }
+  if (p !== c) { err.textContent = _t('Las contraseñas no coinciden'); err.classList.add('show'); return; }
   const res = await fetch('/api/auth/password', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password: p })
@@ -190,7 +193,7 @@ async function doSetup() {
     if (ld.token) localStorage.setItem('sm_token', ld.token);
     location.href = redirect;
   } else {
-    err.textContent = 'Error al guardar la contraseña';
+    err.textContent = _t('Error al guardar la contraseña');
     err.classList.add('show');
   }
 }

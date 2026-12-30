@@ -5,6 +5,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
+## [Sin publicar] — 6.0 (StatusVerse)
+
+**Al actualizar:** quien tenga el navegador en un idioma distinto del español verá la aplicación en inglés. Se cambia con el selector de idioma.
+
+### Added
+- **Idiomas**: español e inglés en todas las páginas, los mensajes de error, el RSS y los avisos. Selector en la página pública, el acceso, Red, Acerca de y Ajustes → Apariencia.
+- **Idioma de los avisos** en Ajustes → Notificaciones.
+- **Idiomas propios**: un archivo en `/data/lang/` añade otro, sin reiniciar.
+
+---
+
 ## [5.10.0] — 2026-12-30
 
 **Al actualizar:** tendrás que iniciar sesión una vez, el panel y `/status` pasan al diseño Aurora (el de siempre sigue en Ajustes → Apariencia) y `/status` deja de mostrar las direcciones.

@@ -150,6 +150,7 @@ footer a:hover{color:var(--text)}
     <h1>StatusMon<small style="display:block;font-family:var(--mono);font-size:9px;font-weight:400;color:var(--muted)">pronto StatusVerse</small></h1>
   </a>
   <div class="nav-links">
+    <span data-lang-picker></span>
     <a class="nav-link" href="#install">Instalar</a>
     <a class="nav-link" href="#releases">Releases</a>
     <a class="nav-link" href="#badges">Badges</a>
@@ -479,6 +480,8 @@ docker compose up -d</div>
 
 </div>
 
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
 <script>
 // ─── Install tabs ─────────────────────────────────────────────────
 function switchInstall(name) {
@@ -495,7 +498,7 @@ function copyCode(id) {
   const el = document.getElementById(id);
   navigator.clipboard.writeText(el.textContent).then(() => {
     const btn = el.parentElement.querySelector('.copy-btn');
-    if (btn) { btn.textContent = '✓ Copiado'; setTimeout(() => btn.textContent = 'Copiar', 2000); }
+    if (btn) { btn.textContent = _t('✓ Copiado'); setTimeout(() => btn.textContent = _t('Copiar'), 2000); }
   });
 }
 
@@ -517,8 +520,8 @@ function updateWizard() {
 
   if (proxy === 'none' || proxy === 'npm' || proxy === 'zima') {
     portsBlock = `\n    ports:\n      - "${port}:3000"`;
-    if (proxy === 'npm') noteBlock = '\n    # Red compartida con Nginx Proxy Manager:\n    # networks:\n    #   - npm_network';
-    if (proxy === 'zima') noteBlock = '\n    # ZimaOS: acceso en http://IP-ZIMA:' + port + '/admin';
+    if (proxy === 'npm') noteBlock = _t('\n    # Red compartida con Nginx Proxy Manager:\n    # networks:\n    #   - npm_network');
+    if (proxy === 'zima') noteBlock = _t('\n    # ZimaOS: acceso en http://IP-ZIMA:') + port + '/admin';
   } else if (proxy === 'cosmos') {
     labelsBlock = `\n    labels:\n      cosmos-name: statusmon\n      cosmos-port: "3000"\n      cosmos-host: ${domain}\n      cosmos-ssl: "true"`;
   } else if (proxy === 'traefik') {
@@ -546,7 +549,7 @@ ${volumes}${portsBlock}${labelsBlock}
 
 function downloadCompose() {
   const content = document.getElementById('wizard-output').textContent;
-  if (!content.trim()) { alert('Configura primero las opciones'); return; }
+  if (!content.trim()) { alert(_t('Configura primero las opciones')); return; }
   const blob = new Blob([content], { type: 'text/yaml' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -564,7 +567,7 @@ function updateBadge() {
   preview.innerHTML = `<img src="${badgeUrl}" alt="StatusMon badge" style="height:20px"><span style="font-size:11px;color:var(--muted);font-family:var(--mono)">${badgeUrl}</span>`;
   document.getElementById('badge-code').style.display = 'block';
   document.getElementById('badge-md').textContent = `![Estado ${name}](${badgeUrl})`;
-  document.getElementById('badge-html').textContent = `<img src="${badgeUrl}" alt="Estado ${name}">`;
+  document.getElementById('badge-html').textContent = `<img src="${badgeUrl}" alt="${_t('Estado {0}', name)}">`;
 }
 
 // ─── Load releases ────────────────────────────────────────────────
@@ -580,7 +583,7 @@ async function loadReleases() {
 
   const el = document.getElementById('releases-list');
   if (!releases.length) {
-    el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted);font-family:var(--mono)">No hay releases disponibles</div>';
+    el.innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted);font-family:var(--mono)">${_t('No hay releases disponibles')}</div>`;
     return;
   }
 
@@ -588,19 +591,19 @@ async function loadReleases() {
   const card = (r, i) => `
     <div class="release-card${i===0?' latest':''}">
       <div>
-        <div class="release-version">${esc(r.version)}${i===0?'<span class="release-badge">última</span>':''}${r.current?'<span class="release-badge">instalada</span>':''}</div>
+        <div class="release-version">${esc(r.version)}${i===0?`<span class="release-badge">${_t('última')}</span>`:''}${r.current?`<span class="release-badge">${_t('instalada')}</span>`:''}</div>
         <div class="release-date">${esc(r.date)}</div>
       </div>
       <div class="release-info">
-        <div class="release-title">${esc(r.title)}</div>
-        ${r.description?`<div class="release-desc">${esc(r.description)}</div>`:''}
-        <div class="release-highlights">${(r.highlights||[]).map(h=>`<span class="hl">${esc(h)}</span>`).join('')}</div>
-        ${/^(https:\/\/|\/releases\/)/.test(r.downloadUrl||'')?`<a class="release-dl" href="${esc(r.downloadUrl)}">⬇ Descargar v${esc(r.version)}</a>`:''}
-        ${/^https:\/\//.test(r.changelog||'')?`<a class="release-dl" style="margin-left:12px" href="${esc(r.changelog)}" target="_blank" rel="noopener">Ver en GitHub</a>`:''}
+        <div class="release-title">${esc(_t(r.title))}</div>
+        ${r.description?`<div class="release-desc">${esc(_t(r.description))}</div>`:''}
+        <div class="release-highlights">${(r.highlights||[]).map(h=>`<span class="hl">${esc(_t(h))}</span>`).join('')}</div>
+        ${/^(https:\/\/|\/releases\/)/.test(r.downloadUrl||'')?`<a class="release-dl" href="${esc(r.downloadUrl)}">${_t('⬇ Descargar v{0}', esc(r.version))}</a>`:''}
+        ${/^https:\/\//.test(r.changelog||'')?`<a class="release-dl" style="margin-left:12px" href="${esc(r.changelog)}" target="_blank" rel="noopener">${_t('Ver en GitHub')}</a>`:''}
       </div>
     </div>`;
   el.innerHTML = releases.slice(0, RECENT).map(card).join('')
-    + (releases.length > RECENT ? `<details><summary class="release-dl" style="cursor:pointer;margin:8px 0 12px">Versiones anteriores (${releases.length - RECENT})</summary>${releases.slice(RECENT).map((r, i) => card(r, i + RECENT)).join('')}</details>` : '');
+    + (releases.length > RECENT ? `<details><summary class="release-dl" style="cursor:pointer;margin:8px 0 12px">${_t('Versiones anteriores ({0})', releases.length - RECENT)}</summary>${releases.slice(RECENT).map((r, i) => card(r, i + RECENT)).join('')}</details>` : '');
   document.getElementById('releases-more').style.display = 'block';
 }
 
@@ -613,7 +616,7 @@ async function loadStats() {
     document.getElementById('stat-version').textContent = 'v' + d.version;
     document.getElementById('stat-nodes').textContent = d.networkStats?.nodes ?? '–';
     document.getElementById('stat-peers').textContent = d.networkEnabled ? d.networkStats?.activePeers ?? 0 : '–';
-    if (d.version) document.getElementById('footer-node').textContent = 'Esta instalación corre v' + d.version;
+    if (d.version) document.getElementById('footer-node').textContent = _t('Esta instalación corre v') + d.version;
   } catch {}
 }
 

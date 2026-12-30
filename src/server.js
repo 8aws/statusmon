@@ -167,6 +167,29 @@ function preserveCorrupt(file) {
 // Las importaciones pueden pasar de los 100 KB de serie
 app.use('/api/import', express.json({ limit: '2mb' }));
 app.use(express.json());
+
+// Idiomas: el diccionario del navegador y la traducción de los errores de la API
+const i18n = require('./i18n')(DATA_DIR);
+app.get('/lang.js', (req, res) => {
+  res.set('Cache-Control', 'no-store').vary('Cookie').vary('Accept-Language');
+  res.type('application/javascript').send(`window.I18N_DATA=${JSON.stringify(i18n.clientData(req)).replace(/</g, '\\u003c')};`);
+});
+app.use((req, res, next) => {
+  const send = res.json.bind(res);
+  res.json = body => {
+    if (body && typeof body === 'object' && !Array.isArray(body)
+        && (typeof body.error === 'string' || typeof body.message === 'string')) {
+      const lang = i18n.pick(req);
+      if (lang !== 'es') {
+        body = { ...body };
+        for (const f of ['error', 'message']) if (typeof body[f] === 'string') body[f] = i18n.message(lang, body[f]);
+      }
+    }
+    return send(body);
+  };
+  next();
+});
+
 app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 
 // Auth middleware for all /api/* except public endpoints
@@ -432,6 +455,7 @@ const DEFAULT_CONFIG = {
   alertAfterChecks: 2,     // notify after X consecutive failed checks
   alertReminderHours: 0,   // repetir el «caído» cada N horas (0 = nunca)
   publicUrl: '',           // dirección de este panel, para los enlaces de los avisos
+  language: 'es',          // idioma de los avisos (correo, ntfy, Telegram…)
   nasRefreshInterval: 30,  // seconds between NAS stats cache refresh
   historyFlushMode: 'shutdown', // 'shutdown' | '5min' | '30min' | 'everycheck'
   peersMemoryOnly: true,        // peers.json only written on shutdown
@@ -1054,14 +1078,19 @@ function siteKind(site) {
   return m ? m[1].toLowerCase() : 'web';
 }
 
+// Textos de los avisos, en el idioma elegido en Ajustes
+const notifyLang = () => loadConfig().language || 'es';
+const tn = (key, ...args) => i18n.t(notifyLang(), key, ...args);
+const tnm = text => i18n.message(notifyLang(), text); // mensajes ya compuestos
+
 function alertDetail(result) {
-  const late = result.delayedMin ? ` (ocurrió hace ${result.delayedMin} min)` : '';
+  const late = result.delayedMin ? ` (${tn('ocurrió hace {0} min', result.delayedMin)})` : '';
   return alertText(result) + late;
 }
 function alertText(result) {
   if (result.detail) return result.detail; // avisos que no vienen de una comprobación
-  if (result.error) return `Error: ${result.error}`;
-  if (result.checkType === 'heartbeat') return result.message ? `Ping recibido: ${result.message}` : 'Ping recibido';
+  if (result.error) return tn('Error: {0}', tnm(result.error));
+  if (result.checkType === 'heartbeat') return result.message ? tn('Ping recibido: {0}', result.message) : tn('Ping recibido');
   return result.statusCode ? `HTTP ${result.statusCode} · ${result.responseTime}ms` : `${result.responseTime}ms`;
 }
 
@@ -1106,7 +1135,8 @@ const alertPriority = (cfg, site) => validPriority(site.ntfyPriority) ?? validPr
 const headerText = t => (/^[\x20-\x7e]*$/.test(t) ? t : `=?UTF-8?B?${Buffer.from(t, 'utf8').toString('base64')}?=`);
 
 function buildWebhookRequest(wh, site, result, type, priority = 5, actions = '') {
-  const [emoji, status] = ALERT_LABELS[type] || ['⚪', type.toUpperCase()];
+  const [emoji, label] = ALERT_LABELS[type] || ['⚪', type.toUpperCase()];
+  const status = tn(label);
   const detail = alertDetail(result);
   const msg = `${emoji} **${site.name}** ${status}\n${site.url}\n${detail}`;
 
@@ -1201,7 +1231,9 @@ function publicBase(value) {
 function ntfyActions(cfg, site, type) {
   const base = publicBase(cfg.publicUrl);
   if (!base || !cfg.webhook?.ntfyActions || (type !== 'down' && type !== 'reminder')) return '';
-  return `http, Silenciar 1 h, ${base}/api/mute-link/${muteToken(site.id)}, method=POST, clear=true; view, Abrir panel, ${base}/admin`;
+  // Va en una cabecera: sin tildes ni los separadores «,» y «;»
+  const button = key => tn(key).normalize('NFD').replace(/[^\x20-\x7e]|[,;]/g, '');
+  return `http, ${button('Silenciar 1 h')}, ${base}/api/mute-link/${muteToken(site.id)}, method=POST, clear=true; view, ${button('Abrir panel')}, ${base}/admin`;
 }
 
 // Presets SMTP para proveedores conocidos
@@ -1245,11 +1277,12 @@ async function sendEmail(cfg, site, result, type) {
   if (!smtp.enabled || !smtp.to) return;
   const method = smtp.method || 'smtp';
 
-  const status = ALERT_LABELS[type]?.[1] || type.toUpperCase();
+  const status = tn(ALERT_LABELS[type]?.[1] || type.toUpperCase());
 
   const subject = `[StatusMon] ${site.name} — ${status}`;
   const detail  = alertDetail(result);
-  const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\nFecha: ${new Date().toLocaleString('es', { timeZone: maintenanceZone(cfg) })}\n-- StatusMon`;
+  const date    = new Date().toLocaleString(i18n.info(notifyLang()).locale, { timeZone: maintenanceZone(cfg) });
+  const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\n${tn('Fecha: {0}', date)}\n-- StatusMon`;
 
   try {
     if (method === 'direct') {
@@ -1336,7 +1369,7 @@ function notify(site, result, type, pushMessage) {
   if (push && pushMessage) {
     let pending; // solo se repite a los dispositivos que faltan
     deliver('push', site, async late => {
-      const body = late ? `${pushMessage.body} (hace ${late} min)` : pushMessage.body;
+      const body = late ? `${pushMessage.body} (${tn('hace {0} min', late)})` : pushMessage.body;
       pending = await push.notifyAll({ ...pushMessage, body, url: '/admin' }, pending);
       if (pending.length) throw new Error(`${pending.length} dispositivo(s) sin entregar`);
     });
@@ -1405,9 +1438,9 @@ async function handleAlerts(site, result) {
     const remindMs = Number(cfg.alertReminderHours) * 3600000;
     if (a.notified && remindMs > 0 && a.lastNotified && Date.now() - a.lastNotified >= remindMs) {
       a.lastNotified = Date.now();
-      const still = `Sigue caído desde hace ${hb.fmtSpan(Date.now() - a.downSince)}`;
-      const reason = result.error || `HTTP ${result.statusCode}`;
-      notify(site, { ...result, error: null, detail: `${reason} · ${still}` }, 'reminder', { title: `🔴 ${site.name} sigue caído`, body: `${reason} · ${still}` });
+      const still = tn('Sigue caído desde hace {0}', hb.fmtSpan(Date.now() - a.downSince));
+      const reason = tnm(result.error) || `HTTP ${result.statusCode}`;
+      notify(site, { ...result, error: null, detail: `${reason} · ${still}` }, 'reminder', { title: tn('🔴 {0} sigue caído', site.name), body: `${reason} · ${still}` });
     }
     // Avisado antes de guardar fechas (o desde otra versión): se cuenta desde ahora
     if (a.notified && !a.lastNotified) a.lastNotified = Date.now();
@@ -1418,14 +1451,14 @@ async function handleAlerts(site, result) {
     } else if (a.consecutive >= alertAfter && !a.notified) {
       a.notified = true; a.wasDown = true; a.lastNotified = Date.now();
       if (isHb) hb.setNotified(site.id, true);
-      notify(site, result, 'down', { title: `🔴 ${site.name} caído`, body: result.error || `HTTP ${result.statusCode}` });
+      notify(site, result, 'down', { title: tn('🔴 {0} caído', site.name), body: tnm(result.error) || `HTTP ${result.statusCode}` });
     }
   } else {
     const recovered = a.wasDown && a.notified;
     a.consecutive = 0; a.notified = false; a.wasDown = false; a.downSince = 0; a.lastNotified = 0;
     if (isHb) hb.setNotified(site.id, false);
     if (recovered) {
-      notify(site, result, 'up', { title: `🟢 ${site.name} recuperado`, body: isHb ? alertDetail(result) : `Respuesta: ${result.responseTime}ms` });
+      notify(site, result, 'up', { title: tn('🟢 {0} recuperado', site.name), body: isHb ? alertDetail(result) : tn('Respuesta: {0}ms', result.responseTime) });
     }
   }
 
@@ -1436,11 +1469,11 @@ async function handleAlerts(site, result) {
     const critDays = cfg.sslCriticalDays ?? 7;
     if (ssl.daysLeft <= critDays && !a.sslCriticalSent) {
       a.sslCriticalSent = true; a.sslWarnSent = true;
-      const sslResult = { ...result, error: `SSL expira en ${ssl.daysLeft} día(s) — CRÍTICO` };
+      const sslResult = { ...result, error: tn('SSL expira en {0} día(s) — CRÍTICO', ssl.daysLeft) };
       notify(site, sslResult, 'ssl_critical');
     } else if (ssl.daysLeft <= warnDays && !a.sslWarnSent) {
       a.sslWarnSent = true;
-      const sslResult = { ...result, error: `SSL expira en ${ssl.daysLeft} días` };
+      const sslResult = { ...result, error: tn('SSL expira en {0} días', ssl.daysLeft) };
       notify(site, sslResult, 'ssl_warn');
     } else if (ssl.daysLeft > warnDays) {
       // Reset alert flags when cert is renewed
@@ -1552,8 +1585,9 @@ async function checkHost() {
     const a = alertState[ev.id] || (alertState[ev.id] = newAlertState());
     a.notified = a.wasDown = ev.type === 'host_warn';
     if (ev.silent) continue; // se dejó de vigilar esa medida
-    const site = { id: ev.id, name: 'Servidor', url: cfg.publicUrl || require('os').hostname() };
-    notify(site, { up: ev.type === 'host_ok', detail: ev.text }, ev.type, { title: `${ALERT_LABELS[ev.type][0]} Servidor`, body: ev.text });
+    const site = { id: ev.id, name: tn('Servidor'), url: cfg.publicUrl || require('os').hostname() };
+    const text = tnm(ev.text);
+    notify(site, { up: ev.type === 'host_ok', detail: text }, ev.type, { title: `${ALERT_LABELS[ev.type][0]} ${site.name}`, body: text });
   }
   saveAlertState();
 }
@@ -1571,9 +1605,9 @@ function saveState(patch) {
 function sendReport(cfg = loadConfig()) {
   const { sites } = loadSites();
   const merged = Object.fromEntries(sites.map(s => [s.id, { ...status[s.id], domain: domainInfo(s) }]));
-  const text = weekly.build({ sites, daily: dailyStats, status: merged, today: dayOf(Date.now()), warnDays: cfg.sslWarnDays ?? 30 });
-  const site = { id: 'report', name: 'Tu semana', url: cfg.publicUrl || require('os').hostname() };
-  notify(site, { up: true, detail: text }, 'report', { title: '📊 Resumen semanal', body: text.split('\n').slice(1, 3).join(' · ') });
+  const text = weekly.build({ sites, daily: dailyStats, status: merged, today: dayOf(Date.now()), warnDays: cfg.sslWarnDays ?? 30, t: tn, locale: i18n.info(notifyLang()).locale });
+  const site = { id: 'report', name: tn('Tu semana'), url: cfg.publicUrl || require('os').hostname() };
+  notify(site, { up: true, detail: text }, 'report', { title: tn('📊 Resumen semanal'), body: text.split('\n').slice(1, 3).join(' · ') });
   return text;
 }
 // Si a la hora elegida estaba apagado, sale en cuanto arranque ese mismo día
@@ -1657,7 +1691,7 @@ function alertDomain(site) {
   if (cfg.maintenanceMode || site.maintenance || isMuted(site) || inMaintenanceWindow(site)) return;
   const a = alertState[site.id] || (alertState[site.id] = newAlertState());
   const warnDays = cfg.sslWarnDays ?? 30, critDays = cfg.sslCriticalDays ?? 7;
-  const text = `El dominio ${info.name} caduca en ${info.daysLeft} día(s)`;
+  const text = tn('El dominio {0} caduca en {1} día(s)', info.name, info.daysLeft);
   const send = type => notify(site, { up: true, detail: text }, type, { title: `${ALERT_LABELS[type][0]} ${site.name}`, body: text });
   if (info.daysLeft <= critDays && !a.domainCriticalSent) {
     a.domainCriticalSent = true; a.domainWarnSent = true;
@@ -2011,6 +2045,7 @@ app.put('/api/config', (req, res) => {
   delete updated.serverTimezone; // solo informativo
   updated.apiToken = current.apiToken; // se crea y se quita en su propia ruta
   if (updated.timezone && !maintenance.isZone(updated.timezone)) return res.status(400).json({ error: 'Zona horaria no válida' });
+  if (updated.language && !i18n.list().some(l => l.code === updated.language)) return res.status(400).json({ error: 'Idioma no disponible' });
   // Preserve existing password if frontend sends placeholder
   if (updated.smtp?.pass === PASS_PLACEHOLDER) {
     updated.smtp.pass = current.smtp?.pass || '';
@@ -2903,7 +2938,7 @@ app.get('/api/integration/wall', (req, res) => {
     return { id: r.id, name: r.name, kind: r.kind, state: r.state, responseTime, uptime24h, days, since };
   });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ scope: all ? 'all' : 'public', title: page.title || 'Estado de los servicios', maintenanceMode: !!cfg.maintenanceMode, services });
+  res.json({ scope: all ? 'all' : 'public', title: page.title || i18n.t(i18n.pick(req), 'Estado de los servicios'), maintenanceMode: !!cfg.maintenanceMode, services });
 });
 
 // ─── Public status-page theme (no auth needed) ────────────────────
@@ -3701,8 +3736,10 @@ app.get('/status/rss.xml', (req, res) => {
   const host = /^[\w.\-]+(:\d+)?$|^\[[0-9a-f:]+\](:\d+)?$/i.test(req.get('host') || '') ? req.get('host') : 'localhost';
   const base = publicBase(cfg.publicUrl) || `${req.protocol}://${host}`;
   const tag = typeof req.query.tag === 'string' ? req.query.tag : null;
-  res.type('application/rss+xml').send(incidentLog.rss(publicIncidents(loadSites().sites, tag), {
-    title: cfg.statusPage?.title || 'Estado de los servicios', link: `${base}/status`, span: hb.fmtSpan,
+  const lang = i18n.pick(req);
+  const t = (key, ...args) => i18n.t(lang, key, ...args);
+  res.vary('Cookie').vary('Accept-Language').type('application/rss+xml').send(incidentLog.rss(publicIncidents(loadSites().sites, tag), {
+    title: cfg.statusPage?.title || t('Estado de los servicios'), link: `${base}/status`, span: hb.fmtSpan, t, lang,
   }));
 });
 

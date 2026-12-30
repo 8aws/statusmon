@@ -153,6 +153,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── peers.json           # Nodos conocidos de la red
 ├── .nodekey             # Identidad de este nodo en la red (generada automáticamente)
 ├── favicons/            # Caché de favicons de los sitios
+├── lang/                # Idiomas añadidos por ti (opcional, no van en los backups)
 └── releases/            # ZIPs de versiones aplicadas (para descarga desde el panel)
 ```
 
@@ -226,6 +227,20 @@ docker run --rm -v statusmon_data:/data -v $(pwd):/backup alpine \
 En **Ajustes → Notificaciones** se elige el canal general; cada servicio puede tener el suyo en **Editar → Avanzado**.
 
 Con **ntfy**, escribe la URL de tu canal (`https://ntfy.sh/mi-canal` o la de tu servidor). El título y las etiquetas se ponen solos. La prioridad elegida, de 1 a 5, es la de las caídas: los avisos menos graves nunca la superan.
+
+---
+
+## Idiomas
+
+La aplicación está en **español** e **inglés**. Cada navegador ve el suyo (un navegador en otro idioma ve inglés) y se puede cambiar con el selector de la página pública, el acceso, o **Ajustes → Apariencia**. El idioma de los avisos (correo, ntfy, Telegram, resumen semanal) es aparte: **Ajustes → Notificaciones → Idioma de los avisos**, español de serie.
+
+Para añadir otro, copia el diccionario inglés de tu instalación y tradúcelo:
+
+```bash
+curl -o fr.json http://localhost:3000/lang/en.json
+```
+
+En cada línea, la parte izquierda es la frase en español (no la cambies) y la derecha tu traducción. Ajusta `@name` (el nombre en el selector) y `@locale` (formato de fechas), deja los huecos `{0}`, `{1}` donde correspondan y guarda el archivo como `/data/lang/fr.json`. Aparece sin reiniciar. Lo que no traduzcas se ve en español, y el HTML y las comillas rectas se eliminan por seguridad (usa ’ “ ”).
 
 ---
 

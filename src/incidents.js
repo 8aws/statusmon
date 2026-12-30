@@ -67,11 +67,13 @@ function visible(list, names, { days = 30, limit = 30, now = Date.now() } = {}) 
 const xml = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
   .replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
 
-function rss(incidents, { title, link, span }) {
+const fill = (s, ...args) => s.replace(/\{(\d+)\}/g, (m, i) => (i < args.length ? args[i] : m));
+
+function rss(incidents, { title, link, span, t = fill, lang = 'es' }) {
   const events = incidents.flatMap(i => [
-    { id: `${i.key}-down`, ts: i.start, title: `🔴 ${i.name}: caído`, text: `${i.name} dejó de responder.` },
-    ...(i.note ? [{ id: `${i.key}-note-${i.noteAt}`, ts: i.noteAt, title: `📝 ${i.name}: aviso`, text: i.note }] : []),
-    ...(i.end ? [{ id: `${i.key}-up`, ts: i.end, title: `🟢 ${i.name}: recuperado`, text: `${i.name} vuelve a responder tras ${span(i.end - i.start)}.` }] : []),
+    { id: `${i.key}-down`, ts: i.start, title: t('🔴 {0}: caído', i.name), text: t('{0} dejó de responder.', i.name) },
+    ...(i.note ? [{ id: `${i.key}-note-${i.noteAt}`, ts: i.noteAt, title: t('📝 {0}: aviso', i.name), text: i.note }] : []),
+    ...(i.end ? [{ id: `${i.key}-up`, ts: i.end, title: t('🟢 {0}: recuperado', i.name), text: t('{0} vuelve a responder tras {1}.', i.name, span(i.end - i.start)) }] : []),
   ]).sort((a, b) => b.ts - a.ts).slice(0, 50);
   const items = events.map(e => `    <item>
       <title>${xml(e.title)}</title>
@@ -85,8 +87,8 @@ function rss(incidents, { title, link, span }) {
   <channel>
     <title>${xml(title)}</title>
     <link>${xml(link)}</link>
-    <description>Incidencias de los últimos 30 días</description>
-    <language>es</language>
+    <description>${xml(t('Incidencias de los últimos 30 días'))}</description>
+    <language>${xml(lang)}</language>
 ${items}
   </channel>
 </rss>

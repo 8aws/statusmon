@@ -201,6 +201,7 @@ footer a:hover{color:var(--text)}
         </div>
       </div>
       <span class="last-update" id="lastUpdate">–</span>
+      <span data-lang-picker></span>
       <a href="/network" style="display:flex;align-items:center;gap:6px;background:var(--s1);border:1px solid var(--border2);color:var(--muted);padding:6px 12px;border-radius:7px;font-family:var(--mono);font-size:12px;text-decoration:none;transition:.15s"><i class="ti ti-world"></i> Red</a>
     <button class="admin-btn" onclick="openLogin()"><i class="ti ti-settings"></i> Administrar</button>
     </div>
@@ -291,6 +292,8 @@ footer a:hover{color:var(--text)}
   </div>
 </div>
 
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
 <script>
 // ─── Tag from URL path ────────────────────────────────────────────
 const pathParts = location.pathname.split('/').filter(Boolean);
@@ -301,8 +304,8 @@ else if (pathParts[0] && !['admin','widget','login','status'].includes(pathParts
 
 if (activeTag) {
   document.getElementById('logoTag').textContent = activeTag;
-  document.getElementById('pageTitle').textContent = activeTag + ' · Estado';
-  document.title = activeTag + ' · Estado de servicios';
+  document.getElementById('pageTitle').textContent = activeTag + _t(' · Estado');
+  document.title = activeTag + _t(' · Estado de servicios');
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────
@@ -310,9 +313,9 @@ const fmt = ms => ms == null ? '–' : ms < 1000 ? ms + ' ms' : (ms/1000).toFixe
 const fmtPct = v => v == null ? '–' : v.toFixed(1) + '%';
 const timeAgo = ts => {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 60) return `hace ${s}s`;
-  if (s < 3600) return `hace ${Math.round(s/60)}min`;
-  return `hace ${Math.round(s/3600)}h`;
+  if (s < 60) return _t('hace {0}s', s);
+  if (s < 3600) return _t('hace {0}min', Math.round(s/60));
+  return _t('hace {0}h', Math.round(s/3600));
 };
 const uptimeCls = v => v == null ? '' : v >= 99 ? 'great' : v >= 95 ? 'warn' : 'bad';
 const rtCls = ms => ms == null ? '' : ms < 300 ? 'g' : ms < 1500 ? '' : ms < 3000 ? 'y' : 'r';
@@ -329,7 +332,7 @@ async function checkIfLoggedIn() {
     if (d.authenticated) {
       // Replace admin button with direct link
       document.querySelector('.admin-btn').onclick = () => location.href = '/admin';
-      document.querySelector('.admin-btn').innerHTML = '<i class="ti ti-settings"></i> Panel admin';
+      document.querySelector('.admin-btn').innerHTML = `<i class="ti ti-settings"></i> ${_t('Panel admin')}`;
       document.querySelector('.admin-btn').style.borderColor = 'var(--accent)';
       document.querySelector('.admin-btn').style.color = 'var(--accent)';
     }
@@ -343,30 +346,30 @@ function renderIncidents(list) {
   section.style.display = list ? 'block' : 'none';
   if (!list) return;
   document.getElementById('rssLink').href = '/status/rss.xml' + (activeTag && activeTag !== 'all' ? `?tag=${encodeURIComponent(activeTag)}` : '');
-  const time = ts => new Date(ts).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
-  const day = ts => new Date(ts).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+  const time = ts => new Date(ts).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' });
+  const day = ts => new Date(ts).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' });
   const span = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`; };
   document.getElementById('historyList').innerHTML = list.length ? list.map(i => `
     <div class="past ${i.end ? '' : 'open'}">
       <span class="past-day">${day(i.start)}</span>
       <span class="past-name">${esc(i.name)}</span>
-      <span class="past-when">${i.end ? `${time(i.start)} – ${day(i.end) === day(i.start) ? '' : day(i.end) + ' '}${time(i.end)} · ${span(i.end - i.start)}` : `desde las ${time(i.start)} · sigue`}</span>${i.note ? `
+      <span class="past-when">${i.end ? `${time(i.start)} – ${day(i.end) === day(i.start) ? '' : day(i.end) + ' '}${time(i.end)} · ${span(i.end - i.start)}` : _t('desde las {0} · sigue', time(i.start))}</span>${i.note ? `
       <div class="past-note">${esc(i.note)}</div>` : ''}
-    </div>`).join('') : '<div class="past"><span class="past-when">Sin incidencias.</span></div>';
+    </div>`).join('') : `<div class="past"><span class="past-when">${_t('Sin incidencias.')}</span></div>`;
 }
 function renderDays(days, today) {
   if (!days) return '';
   const base = Date.parse(today + 'T00:00:00Z');
   const coarse = document.body.classList.contains('hide-uptime');
   const bars = days.map((pct, i) => {
-    const date = new Date(base - (days.length - 1 - i) * 86400000).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const date = new Date(base - (days.length - 1 - i) * 86400000).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
     const cls = pct == null ? 'none' : pct === 100 ? 'up' : pct >= 95 ? 'some' : 'down';
-    const text = pct == null ? 'sin datos' : coarse ? { up: 'sin incidencias', some: 'con incidencias', down: 'caído' }[cls] : `${pct}% operativo`;
+    const text = pct == null ? _t('sin datos') : coarse ? { up: _t('sin incidencias'), some: _t('con incidencias'), down: _t('caído') }[cls] : _t('{0}% operativo', pct);
     return `<div class="day ${cls}" title="${date}: ${text}"></div>`;
   }).join('');
   return `<div class="days" style="grid-column:1/-1">
     <div class="days-row" onclick="showDay(event)">${bars}</div>
-    <div class="days-cap"><span class="from"></span><span class="day-info"></span><span>hoy</span></div>
+    <div class="days-cap"><span class="from"></span><span class="day-info"></span><span>${_t('hoy')}</span></div>
   </div>`;
 }
 // En pantallas táctiles no hay «hover»: al tocar una barra se escribe debajo
@@ -383,17 +386,17 @@ async function loadStatus() {
     render(data);
     document.getElementById('lastUpdate').textContent = timeAgo(data.checkedAt);
   } catch(e) {
-    document.getElementById('servicesList').innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)">Error al cargar datos</div>';
+    document.getElementById('servicesList').innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted)">${_t('Error al cargar datos')}</div>`;
   }
 }
 
 const KINDS = {
-  web:   { icon: 'ti-world', label: 'Web', plural: 'Webs' },
-  task:  { icon: 'ti-clock-check', label: 'Tarea', plural: 'Tareas' },
-  tcp:   { icon: 'ti-plug-connected', label: 'Puerto TCP' },
-  ssl:   { icon: 'ti-certificate', label: 'Certificado SSL' },
+  web:   { icon: 'ti-world', label: _t('Web'), plural: _t('Webs') },
+  task:  { icon: 'ti-clock-check', label: _t('Tarea'), plural: _t('Tareas') },
+  tcp:   { icon: 'ti-plug-connected', label: _t('Puerto TCP') },
+  ssl:   { icon: 'ti-certificate', label: _t('Certificado SSL') },
   dns:   { icon: 'ti-sitemap', label: 'DNS' },
-  other: { icon: 'ti-dots', plural: 'Otros' },
+  other: { icon: 'ti-dots', plural: _t('Otros') },
 };
 const kindGroup = s => (s.kind === 'task' ? 'task' : !s.kind || s.kind === 'web' ? 'web' : 'other');
 let kindFilter = 'all';
@@ -419,16 +422,16 @@ function render(data) {
   renderIncidents(data.incidents);
   if (data.maintenanceMode) {
     overall.className = 'overall maint';
-    document.getElementById('overall-title').innerHTML = '<i class="ti ti-tool"></i> Mantenimiento en curso';
-    document.getElementById('overall-sub').textContent = 'Algunos servicios pueden estar temporalmente no disponibles';
+    document.getElementById('overall-title').innerHTML = `<i class="ti ti-tool"></i> ${_t('Mantenimiento en curso')}`;
+    document.getElementById('overall-sub').textContent = _t('Algunos servicios pueden estar temporalmente no disponibles');
   } else if (down.length === 0) {
     overall.className = 'overall ok';
-    document.getElementById('overall-title').textContent = 'Todos los servicios operativos';
-    document.getElementById('overall-sub').textContent = `${up.length} servicio${up.length !== 1 ? 's' : ''} monitorizados · Actualizado ${timeAgo(data.checkedAt)}`;
+    document.getElementById('overall-title').textContent = _t('Todos los servicios operativos');
+    document.getElementById('overall-sub').textContent = _t('{0} servicio{1} monitorizados · Actualizado {2}', up.length, up.length !== 1 ? 's' : '', timeAgo(data.checkedAt));
   } else {
     overall.className = 'overall incidents';
-    document.getElementById('overall-title').textContent = `${down.length} servicio${down.length !== 1 ? 's' : ''} con incidencias`;
-    document.getElementById('overall-sub').textContent = `${up.length} de ${entries.length} operativos`;
+    document.getElementById('overall-title').textContent = _t('{0} servicio{1} con incidencias', down.length, down.length !== 1 ? 's' : '');
+    document.getElementById('overall-sub').textContent = _t('{0} de {1} operativos', up.length, entries.length);
   }
 
   // Active incidents
@@ -440,7 +443,7 @@ function render(data) {
         <div class="inc-dot"></div>
         <div>
           <div class="inc-name">${esc(s.name)}</div>
-          <div class="inc-since">${s.type === 'heartbeat' ? 'Tarea programada · ' : s.url ? esc(s.url) + ' · ' : ''}${s.incident ? 'Caído desde ' + timeAgo(s.incident.since) : 'Detectado ' + timeAgo(s.lastCheck)}</div>
+          <div class="inc-since">${s.type === 'heartbeat' ? _t('Tarea programada · ') : s.url ? esc(s.url) + ' · ' : ''}${s.incident ? _t('Caído desde ') + timeAgo(s.incident.since) : _t('Detectado ') + timeAgo(s.lastCheck)}</div>
           ${s.incident?.note ? `<div class="inc-note">${esc(s.incident.note)}</div>` : ''}
         </div>
       </div>`).join('');
@@ -453,18 +456,18 @@ function render(data) {
   const present = ['web', 'task', 'other'].filter(k => entries.some(s => kindGroup(s) === k));
   if (kindFilter !== 'all' && !present.includes(kindFilter)) kindFilter = 'all';
   const kindBtns = present.length > 1 ? ['all', ...present].map(k =>
-    `<button type="button" class="tag-pill kind ${k === 'all' ? '' : 'kind-' + k}" aria-pressed="${kindFilter === k}" onclick="setKind('${k}')">${k === 'all' ? 'Todo' : `<i class="ti ${KINDS[k].icon}"></i> ${KINDS[k].plural}`}</button>`).join('') : '';
+    `<button type="button" class="tag-pill kind ${k === 'all' ? '' : 'kind-' + k}" aria-pressed="${kindFilter === k}" onclick="setKind('${k}')">${k === 'all' ? _t('Todo') : `<i class="ti ${KINDS[k].icon}"></i> ${KINDS[k].plural}`}</button>`).join('') : '';
   const hasTags = data.allTags && data.allTags.length > 0;
   if (!hasTags) {
     tagBar.style.display = kindBtns ? 'flex' : 'none';
-    tagBar.innerHTML = kindBtns && `<span class="tag-bar-label">Filtrar:</span>${kindBtns}`;
+    tagBar.innerHTML = kindBtns && `<span class="tag-bar-label">${_t('Filtrar:')}</span>${kindBtns}`;
   } else {
     tagBar.style.display = 'flex';
-    const allLink = `<a class="tag-pill all${!activeTag?' active':''}" href="/status">${kindBtns ? 'Todas las etiquetas' : 'Todos'}</a>`;
+    const allLink = `<a class="tag-pill all${!activeTag?' active':''}" href="/status">${kindBtns ? _t('Todas las etiquetas') : _t('Todos')}</a>`;
     const tagLinks = data.allTags.map(t =>
       `<a class="tag-pill${activeTag===t?' active':''}" href="/status/${encodeURIComponent(t)}">${esc(t)}</a>`
     ).join('');
-    tagBar.innerHTML = `<span class="tag-bar-label">Filtrar:</span>${kindBtns}${kindBtns ? '<span class="tag-sep"></span>' : ''}${allLink}${tagLinks}`;
+    tagBar.innerHTML = `<span class="tag-bar-label">${_t('Filtrar:')}</span>${kindBtns}${kindBtns ? '<span class="tag-sep"></span>' : ''}${allLink}${tagLinks}`;
   }
 
   // Summary stats
@@ -477,7 +480,7 @@ function render(data) {
 
   // Services list
   if (!entries.length) {
-    document.getElementById('servicesList').innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)">Sin servicios configurados</div>';
+    document.getElementById('servicesList').innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted)">${_t('Sin servicios configurados')}</div>`;
     return;
   }
 
@@ -499,21 +502,21 @@ function render(data) {
       <div class="s-dot ${dotCls}"></div>
       <div class="s-info">
         <div class="name"><span class="kind-ico kind-${s.kind || 'web'}" title="${(KINDS[s.kind] || KINDS.web).label}" role="img" aria-label="${(KINDS[s.kind] || KINDS.web).label}"><i class="ti ${(KINDS[s.kind] || KINDS.web).icon}"></i></span><span>${esc(s.name)}</span></div>
-        ${isHb || s.url ? `<div class="url">${isHb ? 'Tarea programada' : esc(s.url)}</div>` : ''}
+        ${isHb || s.url ? `<div class="url">${isHb ? _t('Tarea programada') : esc(s.url)}</div>` : ''}
         ${tags ? `<div class="tags">${tags}</div>` : ''}
       </div>
       <div class="s-metric m-state">
-        <div class="val ${isMaint ? 'y' : s.up === false ? 'r' : ''}">${isMaint ? '<i class="ti ti-tool"></i> Mantenim.' : s.up == null ? 'Pendiente' : s.up ? 'OK' : 'CAÍDO'}</div>
+        <div class="val ${isMaint ? 'y' : s.up === false ? 'r' : ''}">${isMaint ? `<i class="ti ti-tool"></i> ${_t('Mantenim.')}` : s.up == null ? _t('Pendiente') : s.up ? 'OK' : _t('CAÍDO')}</div>
         <div class="lbl">${timeAgo(s.lastCheck)}</div>
       </div>
       <div class="s-metric m-time">
         ${isHb ? `<div class="val">${s.lastPing ? timeAgo(s.lastPing) : '–'}</div>
-        <div class="lbl">último ping</div>` : `<div class="val ${rtCls(s.meanResponseTime)}">${fmt(s.meanResponseTime)}</div>
-        <div class="lbl">t. respuesta</div>`}
+        <div class="lbl">${_t('último ping')}</div>` : `<div class="val ${rtCls(s.meanResponseTime)}">${fmt(s.meanResponseTime)}</div>
+        <div class="lbl">${_t('t. respuesta')}</div>`}
       </div>
       <div class="s-metric m-up">
         <span class="uptime-pill ${uptimeCls(s.uptimePct)}">${fmtPct(s.uptimePct)}</span>
-        <div class="lbl">uptime 24h</div>
+        <div class="lbl">${_t('uptime 24h')}</div>
       </div>
       ${renderDays(s.days, data.today)}
     </div>`;
@@ -537,14 +540,14 @@ async function doLogin() {
   const pass = document.getElementById('lc-pass').value;
   if (!pass) return;
   const btn = document.getElementById('lc-btn');
-  btn.disabled = true; btn.textContent = 'Verificando…';
+  btn.disabled = true; btn.textContent = _t('Verificando…');
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: pass, code: document.getElementById('lc-code').value })
     });
     const d = await res.json();
-    btn.disabled = false; btn.textContent = 'Entrar al panel';
+    btn.disabled = false; btn.textContent = _t('Entrar al panel');
     if (d.ok) {
       localStorage.setItem('sm_token', d.token);
       location.href = '/admin';
@@ -557,17 +560,17 @@ async function doLogin() {
         const field = document.getElementById('lc-code-field'), input = document.getElementById('lc-code');
         field.style.display = ''; input.value = ''; input.focus();
       }
-      document.getElementById('lc-error').textContent = d.error || 'Contraseña incorrecta';
+      document.getElementById('lc-error').textContent = d.error || _t('Contraseña incorrecta');
       document.getElementById('lc-error').classList.add('show');
       if (d.attemptsLeft !== undefined) {
         const el = document.getElementById('lc-attempts');
-        el.textContent = `Intentos restantes: ${d.attemptsLeft}`;
+        el.textContent = _t('Intentos restantes: {0}', d.attemptsLeft);
         el.classList.add('show');
       }
     }
   } catch(e) {
-    btn.disabled = false; btn.textContent = 'Entrar al panel';
-    document.getElementById('lc-error').textContent = 'Error de conexión';
+    btn.disabled = false; btn.textContent = _t('Entrar al panel');
+    document.getElementById('lc-error').textContent = _t('Error de conexión');
     document.getElementById('lc-error').classList.add('show');
   }
 }
@@ -636,12 +639,12 @@ async function applyStatusTheme() {
 function renderMaintenanceBanner(upcoming) {
   const banner = document.getElementById('maint-upcoming');
   if (!upcoming?.length) { banner.style.display = 'none'; return; }
-  const fmtTime = ts => new Date(ts).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'});
-  const fmtDate = ts => new Date(ts).toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'});
+  const fmtTime = ts => new Date(ts).toLocaleTimeString(I18N.locale,{hour:'2-digit',minute:'2-digit'});
+  const fmtDate = ts => new Date(ts).toLocaleDateString(I18N.locale,{weekday:'short',day:'numeric',month:'short'});
   document.getElementById('maint-upcoming-body').innerHTML = upcoming.map(u =>
     u.start <= Date.now()
-      ? `<div><i class="ti ti-tool"></i> <strong>${esc(u.site)}</strong> — en mantenimiento ahora hasta las ${fmtTime(u.end)}</div>`
-      : `<div><i class="ti ti-calendar"></i> <strong>${esc(u.site)}</strong> — mantenimiento programado el ${fmtDate(u.start)} de ${fmtTime(u.start)} a ${fmtTime(u.end)}</div>`
+      ? `<div><i class="ti ti-tool"></i> <strong>${esc(u.site)}</strong> ${_t('— en mantenimiento ahora hasta las {0}', fmtTime(u.end))}</div>`
+      : `<div><i class="ti ti-calendar"></i> <strong>${esc(u.site)}</strong> ${_t('— mantenimiento programado el {0} de {1} a {2}', fmtDate(u.start), fmtTime(u.start), fmtTime(u.end))}</div>`
   ).join('');
   banner.style.display = 'block';
 }
@@ -666,7 +669,7 @@ async function syncServerClock(){
 }
 function tickServerClock(){
   const el=document.getElementById('srvClock'); if(!el)return;
-  el.textContent=new Date(Date.now()+_srvOffset).toLocaleTimeString('es-ES',{hour12:false});
+  el.textContent=new Date(Date.now()+_srvOffset).toLocaleTimeString(I18N.locale,{hour12:false});
 }
 syncServerClock().then(tickServerClock);
 setInterval(tickServerClock,1000);
@@ -675,7 +678,7 @@ setInterval(syncServerClock,60000);
 // Load community stats for banner
 fetch('/api/about').then(r=>r.json()).then(d=>{
   const el=document.getElementById('banner-nodes');
-  if(el&&d.networkStats?.activePeers>0)el.textContent=d.networkStats.nodes+' instalaciones en la red';
+  if(el&&d.networkStats?.activePeers>0)el.textContent=d.networkStats.nodes+_t(' instalaciones en la red');
 }).catch(()=>{});
 </script>
 </body>

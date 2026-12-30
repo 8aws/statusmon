@@ -1,6 +1,6 @@
 const CACHE = 'statusmon-v5.10.0';
 const FONTS_CACHE = 'statusmon-fonts-v1';
-const STATIC = ['/', '/status', '/manifest.json', '/aurora.css', '/skin.js', '/pantalla', '/icon-192.svg', '/icon-512.svg', '/icon-180.png'];
+const STATIC = ['/', '/status', '/manifest.json', '/aurora.css', '/skin.js', '/i18n.js', '/pantalla', '/icon-192.svg', '/icon-512.svg', '/icon-180.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(STATIC)).then(() => self.skipWaiting()));
@@ -37,6 +37,17 @@ self.addEventListener('fetch', e => {
 
   // Other external requests — pass through, never intercept
   if (url.origin !== self.location.origin) return;
+
+  // El diccionario depende del idioma elegido: red primero, la copia solo sin conexión
+  if (url.pathname === '/lang.js') {
+    e.respondWith(
+      fetch(e.request).then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+        return res;
+      }).catch(() => caches.match(e.request, { ignoreVary: true }))
+    );
+    return;
+  }
 
   // API calls: network-first, no cache
   // (el RSS y las insignias también: cambian con el estado)

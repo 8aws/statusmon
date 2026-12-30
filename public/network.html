@@ -129,6 +129,7 @@ footer a:hover{color:var(--pulse)}
 <div class="wrap">
 
 <nav>
+  <span data-lang-picker style="order:9;margin-left:auto;padding-left:8px"></span>
   <a class="nav-logo" href="/status">
     <div class="logo-mark">
       <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -227,10 +228,12 @@ footer a:hover{color:var(--pulse)}
 
 </div>
 
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
 <script>
 const CONTINENT_NAMES = {
-  EU:'Europa', NA:'América N.', SA:'América S.',
-  AS:'Asia', AF:'África', OC:'Oceanía'
+  EU:_t('Europa'), NA:_t('América N.'), SA:_t('América S.'),
+  AS:_t('Asia'), AF:_t('África'), OC:_t('Oceanía')
 };
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -238,24 +241,24 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function timeAgo(ts){
   const s=Math.round((Date.now()-ts)/1000);
-  if(s<60)return`hace ${s}s`;
-  if(s<3600)return`hace ${Math.round(s/60)}min`;
-  return`hace ${Math.round(s/3600)}h`;
+  if(s<60)return _t('hace {0}s', s);
+  if(s<3600)return _t('hace {0}min', Math.round(s/60));
+  return _t('hace {0}h', Math.round(s/3600));
 }
 
 function renderCounters(data){
   document.getElementById('c-nodes').textContent = data.totalNodes || 0;
-  document.getElementById('c-nodes-sub').textContent = data.enabled ? `${(data.totalPeers||0) + 1} conocidos en total` : 'red desactivada aquí';
+  document.getElementById('c-nodes-sub').textContent = data.enabled ? _t('{0} conocidos en total', (data.totalPeers||0) + 1) : _t('red desactivada aquí');
   document.getElementById('c-sites').textContent = data.totalSites || 0;
   document.getElementById('c-uptime').textContent = data.avgUptime != null ? data.avgUptime+'%' : '–';
   const continentCount = Object.keys(data.continents||{}).length;
   document.getElementById('c-continents').textContent = continentCount;
   document.getElementById('c-continents-sub').textContent =
-    Object.keys(data.continents||{}).map(c=>CONTINENT_NAMES[c]||c).slice(0,3).join(', ') || 'en todo el mundo';
+    Object.keys(data.continents||{}).map(c=>CONTINENT_NAMES[c]||c).slice(0,3).join(', ') || _t('en todo el mundo');
   document.getElementById('last-update-text').textContent =
-    'Actualizado ' + timeAgo(data.lastUpdate || Date.now());
+    _t('Actualizado ') + timeAgo(data.lastUpdate || Date.now());
   document.getElementById('footer-ts').textContent =
-    'Última actualización: ' + new Date(data.lastUpdate||Date.now()).toLocaleString('es');
+    _t('Última actualización: ') + new Date(data.lastUpdate||Date.now()).toLocaleString(I18N.locale);
 }
 
 function renderMap(data){
@@ -263,7 +266,7 @@ function renderMap(data){
   const entries = Object.entries(continents).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   if(!entries.length) return;
 
-  const NAMES = {EU:'Europa',AS:'Asia',NA:'América N.',SA:'América S.',AF:'África',OC:'Oceanía'};
+  const NAMES = {EU:_t('Europa'),AS:_t('Asia'),NA:_t('América N.'),SA:_t('América S.'),AF:_t('África'),OC:_t('Oceanía')};
   const COLORS = {EU:'#4d7cff',AS:'#00ffa3',NA:'#ff6b35',SA:'#ffd700',AF:'#c084fc',OC:'#38bdf8'};
 
   const maxVal = entries[0][1];
@@ -368,16 +371,16 @@ function renderMap(data){
   });
 
   document.getElementById('map-meta').textContent =
-    plural(entries.length, 'continente', 'continentes') + ' · ' + plural(totalNodes, 'nodo', 'nodos');
+    plural(entries.length, _t('continente'), _t('continentes')) + ' · ' + plural(totalNodes, _t('nodo'), _t('nodos'));
 }
 
 function renderNodes(data){
   const nodes = (data.nodes || []).filter(n => n.url);
-  document.getElementById('nodes-meta').textContent = plural(nodes.length, 'nodo', 'nodos') + ' con URL pública';
+  document.getElementById('nodes-meta').textContent = plural(nodes.length, _t('nodo'), _t('nodos')) + _t(' con URL pública');
 
   if(!nodes.length){
     document.getElementById('node-list').innerHTML =
-      `<div class="loading-msg">${data.enabled ? 'Aún no hay nodos con URL pública. Escribe la de este en Ajustes → Red.' : 'La red está desactivada en esta instalación. Actívala en Ajustes → Red.'}</div>`;
+      `<div class="loading-msg">${data.enabled ? _t('Aún no hay nodos con URL pública. Escribe la de este en Ajustes → Red.') : _t('La red está desactivada en esta instalación. Actívala en Ajustes → Red.')}</div>`;
     return;
   }
 
@@ -390,21 +393,21 @@ function renderNodes(data){
         <div class="id">${n.nodeId ? esc(n.nodeId)+"…" : "–"}</div>
         <div class="url">${esc(n.url)}</div>
         <div class="badges">
-          ${n.isSelf?'<span class="badge self">este nodo</span>':''}
+          ${n.isSelf?`<span class="badge self">${_t('este nodo')}</span>`:''}
           ${n.isBootstrap?'<span class="badge bs">bootstrap</span>':''}
         </div>
       </div>
       <div class="node-metric">
         <div class="val b">${n.sitesMonitored||0}</div>
-        <div class="lbl">sitios</div>
+        <div class="lbl">${_t('sitios')}</div>
       </div>
       <div class="node-metric">
         <div class="val ${upCls}">${n.uptimePct!=null?n.uptimePct+'%':'–'}</div>
-        <div class="lbl">uptime</div>
+        <div class="lbl">${_t('uptime')}</div>
       </div>
       <div class="node-metric">
         <div class="val" style="font-size:10px">${esc(n.version||'–')}</div>
-        <div class="lbl">versión</div>
+        <div class="lbl">${_t('versión')}</div>
       </div>
       <div class="node-time">${timeAgo(n.lastSeen)}</div>
     </a>`;
@@ -421,8 +424,8 @@ async function loadNetwork(){
     renderNodes(data);
   }catch(e){
     document.getElementById('node-list').innerHTML =
-      '<div class="loading-msg">Error al cargar datos de la red.</div>';
-    document.getElementById('last-update-text').textContent = 'Error de conexión';
+      `<div class="loading-msg">${_t('Error al cargar datos de la red.')}</div>`;
+    document.getElementById('last-update-text').textContent = _t('Error de conexión');
   }
 }
 

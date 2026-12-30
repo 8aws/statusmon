@@ -68,6 +68,8 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12
   <span class="last-update" id="w-update">–</span>
 </div>
 
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
 <script>
 const pathParts = location.pathname.split('/').filter(Boolean);
 const tag = pathParts[1] || null; // /widget/:tag
@@ -91,11 +93,11 @@ async function load() {
     const dot = document.getElementById('w-dot');
     const overall = document.getElementById('w-overall');
     if (data.maintenanceMode) {
-      dot.className = 'overall-dot maint'; overall.className = 'overall-text maint'; overall.textContent = 'Mantenimiento';
+      dot.className = 'overall-dot maint'; overall.className = 'overall-text maint'; overall.textContent = _t('Mantenimiento');
     } else if (down.length === 0) {
-      dot.className = 'overall-dot ok'; overall.className = 'overall-text ok'; overall.textContent = 'Todo operativo';
+      dot.className = 'overall-dot ok'; overall.className = 'overall-text ok'; overall.textContent = _t('Todo operativo');
     } else {
-      dot.className = 'overall-dot down'; overall.className = 'overall-text down'; overall.textContent = `${down.length} caído${down.length!==1?'s':''}`;
+      dot.className = 'overall-dot down'; overall.className = 'overall-text down'; overall.textContent = _t('{0} caído{1}', down.length, down.length!==1?'s':'');
     }
 
     document.getElementById('w-services').innerHTML = [...entries]
@@ -106,12 +108,12 @@ async function load() {
           <div class="s-name">${esc(s.name)}</div>
         </div>
         <div class="s-right">
-          <span class="s-status ${s.up==null?'':s.up?'up':'down'}">${s.up==null?'Pendiente':s.up?'OK':'CAÍDO'}</span>
+          <span class="s-status ${s.up==null?'':s.up?'up':'down'}">${s.up==null?_t('Pendiente'):s.up?'OK':_t('CAÍDO')}</span>
           <span class="s-uptime">${fmtPct(s.uptimePct)}</span>
         </div>
       </div>`).join('');
 
-    document.getElementById('w-update').textContent = `hace ${timeAgo(data.checkedAt)}`;
+    document.getElementById('w-update').textContent = _t('hace {0}', timeAgo(data.checkedAt));
   } catch {}
 }
 
