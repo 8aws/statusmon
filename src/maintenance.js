@@ -53,6 +53,12 @@ function dayKey(ts, timeZone) {
   return new Date(Date.UTC(p.year, p.month - 1, p.day)).toISOString().slice(0, 10);
 }
 
+// Día de la semana (0 = domingo) y hora de pared en esa zona
+function wallClock(ts, timeZone) {
+  const p = parts(ts, timeZone);
+  return { weekday: new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay(), hour: p.hour };
+}
+
 // Intervalos [start, end) que no han terminado y empiezan antes de now + horizon
 function occurrences(windows, timeZone, now = Date.now(), horizon = 2 * DAY) {
   if (!Array.isArray(windows) || !windows.length) return [];
@@ -77,4 +83,4 @@ function occurrences(windows, timeZone, now = Date.now(), horizon = 2 * DAY) {
 const isActive = (windows, timeZone, now = Date.now()) =>
   occurrences(windows, timeZone, now, 1).some(o => o.start <= now);
 
-module.exports = { dayKey, occurrences, isActive, isZone, zoneOr, serverZone };
+module.exports = { wallClock, dayKey, occurrences, isActive, isZone, zoneOr, serverZone };

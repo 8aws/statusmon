@@ -75,6 +75,7 @@ const hb = require('./heartbeats');
 const maintenance = require('./maintenance');
 const daily = require('./daily');
 const hostAlerts = require('./hostalerts');
+const weekly = require('./report');
 const netVerify = require('./network/verify');
 const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
@@ -89,6 +90,7 @@ const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const METRICS_FILE = path.join(DATA_DIR, 'metrics.json');
 const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
 const DAILY_FILE = path.join(DATA_DIR, 'daily.json');
+const STATE_FILE = path.join(DATA_DIR, 'state.json'); // lo que StatusMon recuerda de sí mismo
 const ALERTS_FILE = path.join(DATA_DIR, 'alerts.json');
 // BACKUPS_DIR defaults INSIDE /data for backwards compat, but should point to a
 // SEPARATE host volume so a loss/corruption of /data doesn't take backups with it.
@@ -419,6 +421,8 @@ const DEFAULT_CONFIG = {
   sslCriticalDays: 7,  // critical alert when ≤ N days
   // Avisos del propio servidor (0 = no avisar de esa medida)
   hostAlerts: { enabled: false, disk: 90, ram: 90, cpu: 95, minutes: 5 },
+  report: { enabled: false, day: 1, hour: 9 },   // resumen semanal (lunes a las 9)
+  watchdog: { url: '', minutes: 5 },             // latido hacia un vigilante externo
   metricsInterval: 60,      // seconds between host metrics samples
   metricsMaxHistory: 1440,  // max entries in memory (1440 × 60s = 24h)
   dockerCleanupInterval: 0, // days between auto Docker cleanup (0 = disabled)
@@ -1027,6 +1031,7 @@ const ALERT_LABELS = {
   ssl_warn: ['🟡', 'AVISO SSL'], ssl_critical: ['🔴', 'SSL CRÍTICO'],
   host_warn: ['🟠', 'SERVIDOR AL LÍMITE'], host_ok: ['🟢', 'SERVIDOR NORMAL'],
   reminder: ['🔴', 'SIGUE CAÍDO'],
+  report: ['📊', 'RESUMEN SEMANAL'],
 };
 const NTFY_STYLE = {
   down:         { max: 5, tags: 'rotating_light' },
@@ -1036,6 +1041,7 @@ const NTFY_STYLE = {
   host_warn:    { max: 4, tags: 'warning' },
   host_ok:      { max: 3, tags: 'white_check_mark' },
   reminder:     { max: 5, tags: 'rotating_light' },
+  report:       { max: 3, tags: 'bar_chart' },
 };
 // Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
 // avisos menos graves nunca la superan.
@@ -1464,6 +1470,67 @@ async function checkHost() {
   saveAlertState();
 }
 
+// ─── Lo que StatusMon recuerda de sí mismo ────────────────────────
+function loadState() {
+  try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) || {}; } catch { return {}; }
+}
+function saveState(patch) {
+  try { atomicWriteFileSync(STATE_FILE, JSON.stringify({ ...loadState(), ...patch })); }
+  catch (e) { console.warn('[estado] no se pudo guardar:', e.message); }
+}
+
+// ─── Resumen semanal ──────────────────────────────────────────────
+function sendReport(cfg = loadConfig()) {
+  const text = weekly.build({ sites: loadSites().sites, daily: dailyStats, status, today: dayOf(Date.now()), warnDays: cfg.sslWarnDays ?? 30 });
+  const site = { id: 'report', name: 'Tu semana', url: cfg.publicUrl || require('os').hostname() };
+  notify(site, { up: true, detail: text }, 'report', { title: '📊 Resumen semanal', body: text.split('\n').slice(1, 3).join(' · ') });
+  return text;
+}
+// Si a la hora elegida estaba apagado, sale en cuanto arranque ese mismo día
+function checkReport() {
+  const cfg = loadConfig();
+  const r = cfg.report || {};
+  if (!r.enabled) return;
+  const now = Date.now(), today = dayOf(now);
+  const clock = maintenance.wallClock(now, maintenanceZone(cfg));
+  if (clock.weekday !== Number(r.day) || clock.hour < Number(r.hour) || loadState().lastReport === today) return;
+  saveState({ lastReport: today });
+  sendReport(cfg);
+}
+
+// ─── Vigilante externo ────────────────────────────────────────────
+// StatusMon no puede avisar de su propia caída: llama cada pocos minutos a otro
+// sitio, y es ese el que avisa si dejan de llegar las llamadas
+let _lastTick = Date.now();
+let watchdogLast = null;
+let _watchdogAt = 0;
+function callUrl(url) {
+  return new Promise(done => {
+    try {
+      const u = new URL(url);
+      if (!/^https?:$/.test(u.protocol)) return done({ ok: false, error: 'Solo http o https' });
+      const lib = u.protocol === 'https:' ? https : http;
+      const req = lib.get({ hostname: bareHost(u.hostname), port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, timeout: 10000, headers: { 'User-Agent': 'StatusMon' }, ...(u.username ? { auth: `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}` } : {}) }, res => {
+        res.resume();
+        done(res.statusCode < 400 ? { ok: true } : { ok: false, error: `HTTP ${res.statusCode}` });
+      });
+      req.on('timeout', () => req.destroy(new Error('Timeout')));
+      req.on('error', e => done({ ok: false, error: e.message }));
+    } catch { done({ ok: false, error: 'Dirección no válida' }); }
+  });
+}
+async function beatWatchdog(force = false) {
+  const { url, minutes } = loadConfig().watchdog || {};
+  if (!url) { watchdogLast = null; return null; }
+  if (!force && Date.now() - _watchdogAt < Math.max(1, Number(minutes) || 5) * 60000 - 5000) return watchdogLast;
+  // Si las comprobaciones se han parado, mejor que el vigilante lo note
+  if (Date.now() - _lastTick > 60000) return watchdogLast;
+  _watchdogAt = Date.now();
+  watchdogLast = { ...await callUrl(url), ts: Date.now() };
+  if (!watchdogLast.ok) console.warn('[vigilante] no se pudo llamar:', watchdogLast.error);
+  return watchdogLast;
+}
+
 function readCpuTick() {
   try {
     const line = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0];
@@ -1724,6 +1791,7 @@ function runChecks({ force = false } = {}) {
   const cfg = loadConfig();
   const { sites } = loadSites();
   const now = Date.now();
+  _lastTick = now;
   const jobs = [];
   for (const site of sites) {
     if (site.paused || _checking.has(site.id)) continue;
@@ -1801,6 +1869,7 @@ app.put('/api/config', (req, res) => {
   if (req.body.metricsInterval !== undefined && req.body.metricsInterval !== current.metricsInterval) scheduleMetrics();
   if (req.body.autoBackupInterval !== undefined && req.body.autoBackupInterval !== current.autoBackupInterval) scheduleAutoBackup();
   if (req.body.safetyFlushHours !== undefined && req.body.safetyFlushHours !== current.safetyFlushHours) scheduleSafetyFlush();
+  if (req.body.watchdog !== undefined && updated.watchdog?.url !== current.watchdog?.url) beatWatchdog(true).catch(() => {});
   if (req.body.hostAlerts !== undefined) { hostAlerts.reset(); checkHost().catch(() => {}); }
   // Re-init network if network config changed
   if (req.body.network !== undefined) {
@@ -1988,6 +2057,19 @@ app.post('/api/mute-link/:token', (req, res) => {
   const site = id && muteSite(id, 1);
   if (!site) return res.status(404).json({ error: 'Enlace caducado o no válido' });
   res.json({ ok: true, name: site.name, mutedUntil: site.mutedUntil });
+});
+
+app.post('/api/report/send', (req, res) => {
+  const cfg = loadConfig();
+  const devices = push ? push.getSubscriptionCount() : 0;
+  if (!resolveWebhook(cfg, {}) && !cfg.smtp?.enabled && !devices) return res.status(400).json({ error: 'Activa primero un webhook, el correo o las notificaciones del navegador' });
+  res.json({ ok: true, text: sendReport(cfg) });
+});
+app.get('/api/watchdog', (req, res) => res.json({ last: watchdogLast }));
+app.post('/api/watchdog/test', async (req, res) => {
+  const url = String(req.body?.url || '');
+  if (!url) return res.status(400).json({ error: 'Escribe la dirección' });
+  res.json(await callUrl(url));
 });
 
 // Pause/resume
@@ -3296,6 +3378,9 @@ app.listen(PORT, () => {
   scheduleSafetyFlush();
   setTimeout(() => checkHost().catch(() => {}), 5000);
   setInterval(() => checkHost().catch(e => console.warn('[servidor]', e.message)), 60000);
+  setTimeout(() => { beatWatchdog(true).catch(() => {}); checkReport(); }, 10000);
+  setInterval(() => beatWatchdog().catch(() => {}), 30000);
+  setInterval(checkReport, 60000);
   refreshExternalTime();
   setInterval(refreshExternalTime, 5 * 60 * 1000); // refresca el offset NTP cada 5 min
 });

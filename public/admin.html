@@ -872,6 +872,23 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
         </div>
       </div>
       <div class="settings-section">
+        <div class="settings-section-title">Resumen semanal</div>
+        <div class="setting-row">
+          <div><div class="setting-label">Enviar un resumen</div><div class="setting-sub">Disponibilidad de la semana y lo que caduca pronto</div></div>
+          <label class="toggle"><input type="checkbox" id="cfg-report-enabled" onchange="toggleCollapse('report-body',this.checked)"><span class="toggle-slider"></span></label>
+        </div>
+        <div id="report-body">
+          <div class="setting-row"><label for="cfg-report-day"><div class="setting-label">Cuándo</div></label><div style="display:flex;gap:6px"><select class="setting-input" id="cfg-report-day" style="width:120px;text-align:left"><option value="1">Lunes</option><option value="2">Martes</option><option value="3">Miércoles</option><option value="4">Jueves</option><option value="5">Viernes</option><option value="6">Sábado</option><option value="0">Domingo</option></select><select class="setting-input" id="cfg-report-hour" style="width:84px;text-align:left" aria-label="Hora"></select></div></div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="sendReportNow()"><i class="ti ti-send"></i> Enviar uno ahora</button>
+      </div>
+      <div class="settings-section">
+        <div class="settings-section-title">Quién vigila a StatusMon</div>
+        <div class="field"><label for="cfg-watchdog-url">Llamar a esta dirección</label><input class="setting-input full" type="url" id="cfg-watchdog-url" placeholder="https://hc-ping.com/…">
+          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">StatusMon no puede avisar si él mismo se apaga. Pon aquí la dirección de un vigilante (healthchecks.io, o una tarea de otro StatusMon) que avise cuando dejen de llegar las llamadas.</small></div>
+        <div class="setting-row"><label for="cfg-watchdog-min"><div class="setting-label">Cada</div><div class="setting-sub" id="watchdog-state"></div></label><div style="display:flex;align-items:center;gap:6px"><input class="setting-input" type="number" id="cfg-watchdog-min" min="1" max="1440"><span class="setting-unit">min</span><button type="button" class="btn btn-sm" onclick="testWatchdog()">Probar</button></div></div>
+      </div>
+      <div class="settings-section">
         <div class="settings-section-title">Mantenimiento</div>
         <div class="setting-row">
           <div><div class="setting-label">Modo mantenimiento</div><div class="setting-sub">Silencia todas las alertas temporalmente</div></div>
@@ -1580,6 +1597,15 @@ async function openSettings(){
   document.getElementById('cfg-maint').checked=serverCfg.maintenanceMode||false;
   fillTimezones();
   document.getElementById('cfg-alertChecks').value=serverCfg.alertAfterChecks||2;
+  const rep={enabled:false,day:1,hour:9,...serverCfg.report};
+  document.getElementById('cfg-report-hour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
+  document.getElementById('cfg-report-enabled').checked=rep.enabled;
+  toggleCollapse('report-body',rep.enabled);
+  document.getElementById('cfg-report-day').value=rep.day;
+  document.getElementById('cfg-report-hour').value=rep.hour;
+  document.getElementById('cfg-watchdog-url').value=serverCfg.watchdog?.url||'';
+  document.getElementById('cfg-watchdog-min').value=serverCfg.watchdog?.minutes||5;
+  showWatchdog();
   const ha={enabled:false,disk:90,ram:90,cpu:95,minutes:5,...serverCfg.hostAlerts};
   document.getElementById('cfg-host-enabled').checked=ha.enabled;
   toggleCollapse('host-body',ha.enabled);
@@ -1918,6 +1944,22 @@ function updateWhTypeFields(){
 }
 document.getElementById('cfg-wh-type').addEventListener('change',updateWhTypeFields);
 
+async function sendReportNow(){
+  const res=await apiFetch('/api/report/send',{method:'POST',headers:authHeaders()});
+  const d=await res.json().catch(()=>({}));
+  showToast(res.ok?'✓ Resumen enviado':d.error||'No se pudo enviar',res.ok?'ok':'error',4000);
+}
+async function showWatchdog(){
+  const el=document.getElementById('watchdog-state');el.textContent='';
+  try{const {last}=await (await apiFetch('/api/watchdog')).json();
+    if(last)el.textContent=last.ok?`Última llamada ${timeAgo(last.ts)}`:`Falló ${timeAgo(last.ts)}: ${last.error}`;}catch{}
+}
+async function testWatchdog(){
+  const url=document.getElementById('cfg-watchdog-url').value.trim();
+  if(!url)return showToast('Escribe primero la dirección','error');
+  const d=await (await apiFetch('/api/watchdog/test',{method:'POST',headers:authHeaders(),body:JSON.stringify({url})})).json();
+  showToast(d.ok?'✓ Responde bien':`No responde: ${d.error}`,d.ok?'ok':'error',4000);
+}
 async function saveSettings(){
   const btn = document.getElementById('btn-save-settings');
   if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
@@ -1937,6 +1979,8 @@ async function saveSettings(){
     maintenanceMode:document.getElementById('cfg-maint').checked,
     timezone:document.getElementById('cfg-timezone').value,
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
+    report:{enabled:document.getElementById('cfg-report-enabled').checked,day:Number(document.getElementById('cfg-report-day').value),hour:Number(document.getElementById('cfg-report-hour').value)},
+    watchdog:{url:document.getElementById('cfg-watchdog-url').value.trim(),minutes:parseInt(document.getElementById('cfg-watchdog-min').value)||5},
     hostAlerts:{enabled:document.getElementById('cfg-host-enabled').checked,...Object.fromEntries(['disk','ram','cpu','minutes'].map(k=>[k,parseInt(document.getElementById('cfg-host-'+k).value)||0]))},
     webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5,ntfyActions:document.getElementById('cfg-ntfy-actions').checked},
     publicUrl:document.getElementById('cfg-public-url').value.trim(),
