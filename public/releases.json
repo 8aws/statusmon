@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "5.10.0",
+      "date": "2026-12-30",
+      "title": "Diseño Aurora, modo pantalla e incidencias",
+      "description": "Versión grande. Nuevo diseño, historial de incidencias con notas, modo pantalla, verificación en dos pasos y muchas funciones más. Al actualizar tendrás que iniciar sesión una vez.",
+      "highlights": [
+        "Diseño Aurora de serie; el clásico sigue en Ajustes",
+        "Incidencias con notas y RSS, y 90 días en /status",
+        "Modo pantalla para tablet o tele",
+        "Verificación en dos pasos y sesiones abiertas",
+        "Dependencias, recordatorios, silencio y resumen semanal",
+        "Prometheus, Home Assistant e importar de Uptime Kuma",
+        "/status ya no muestra las direcciones"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.10.0/statusmon-v5.10.0.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.10.0"
+    },
+    {
       "version": "5.9.2",
       "date": "2026-12-30",
       "title": "Backups y sesiones más seguros",

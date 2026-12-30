@@ -106,6 +106,9 @@ All data is stored in the bind-mounted `/data` directory on the host. **Never de
 ├── config.json       # App settings
 ├── sites.json        # Monitored sites
 ├── history.json      # Check history (up to 7 days)
+├── daily.json        # Daily summary (90-day history)
+├── incidents.json    # Incidents and their notes
+├── sessions.json     # Open sessions (not included in backups)
 ├── .secret           # AES-256 key (auto-generated)
 ├── .sessionkey       # Session signing key (auto-generated, not included in backups)
 ├── .vapid.json       # Web Push keys (auto-generated)
@@ -127,8 +130,13 @@ All other settings (check interval, alerts, SSL, etc.) are configured from the a
 
 ## Features
 
-- **HTTP/HTTPS, TCP, DNS, Heartbeat** monitors
-- **Response time, TTFB, SSL expiry** tracking
+- **HTTP/HTTPS, TCP, DNS, Heartbeat** monitors, with custom HTTP requests
+- **Response time, TTFB, SSL and domain expiry** tracking
+- **Public status page** with 90-day history, incidents with notes and RSS
+- **Wall mode** for a tablet or TV
+- **Service dependencies**, reminders, temporary mute and weekly summary
+- **Two-factor login** and session management
+- **Prometheus** metrics, **Home Assistant** summary, **Uptime Kuma** import
 - **7-day history** with time-range selector (1h/6h/24h/7d/custom)
 - **P50/P75/P95/P99 stats**, uptime 24h/7d/total, MTBF, trend
 - **Email alerts** (Gmail, Outlook, iCloud presets or direct SMTP)

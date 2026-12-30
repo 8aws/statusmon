@@ -5,9 +5,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
-## [Sin publicar]
+## [5.10.0] — 2026-12-30
 
-Al actualizar tendrás que iniciar sesión una vez.
+**Al actualizar:** tendrás que iniciar sesión una vez, el panel y `/status` pasan al diseño Aurora (el de siempre sigue en Ajustes → Apariencia) y `/status` deja de mostrar las direcciones.
 
 ### Added
 - **Tema Aurora**: fondo de luces que cambia con el estado, iconos grandes y, en la página pública, anillo de servicios operativos y tarjetas en mosaico.

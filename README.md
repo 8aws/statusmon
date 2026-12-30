@@ -14,8 +14,9 @@ Monitor de uptime, rendimiento y copias de seguridad para tu propio servidor. Un
 
 **Vigila**
 - Webs HTTP/HTTPS, puertos TCP, DNS y certificados SSL, con intervalo configurable
-- Copias, cron y scripts: es la tarea la que avisa, y si no lo hace a tiempo salta la alerta
-- El propio servidor: RAM, CPU, disco, carga y temperatura, leídos de `/proc`
+- Copias, cron y scripts: es la tarea la que avisa, y si no lo hace a tiempo salta la alerta. También si la copia pesa mucho menos de lo habitual
+- Peticiones HTTP a medida (método, cabeceras, cuerpo y códigos correctos) y caducidad de dominios
+- El propio servidor: RAM, CPU, disco, carga y temperatura, leídos de `/proc`, con aviso al llegar al límite
 
 **Mide**
 - Tiempo de respuesta, TTFB y tamaño, con historial de 7 días y rango a elegir
@@ -25,14 +26,23 @@ Monitor de uptime, rendimiento y copias de seguridad para tu propio servidor. Un
 **Avisa**
 - ntfy, Discord, Slack, Telegram, webhook genérico, correo y notificaciones push
 - Con prioridad de ntfy a elegir, en general o por servicio, y ventanas de mantenimiento
+- Dependencias entre servicios, recordatorios, silencio temporal y resumen semanal
+- Un vigilante externo puede avisar si es StatusMon el que se apaga
 
 **Muestra**
 - Panel con icono y color por tipo de servicio, filtro por webs y tareas, etiquetas y varios órdenes
-- Página de estado pública, con colores propios, y servicios que puedes ocultar
+- Diseño Aurora, o el clásico si lo prefieres
+- Página de estado pública, con colores propios, 90 días de historial, incidencias con notas y RSS, y servicios que puedes ocultar
+- [Modo pantalla](#modo-pantalla) para una tablet o una tele
 - Badges para tu web (`/badge/<nombre>`) y widget para incrustar (`/widget`)
 - PWA instalable en móvil y escritorio
 
+**Se conecta**
+- Métricas para Prometheus y resumen para Home Assistant, con un token de solo lectura
+- Importa los servicios desde la copia en JSON de Uptime Kuma
+
 **Cuida los datos**
+- Verificación en dos pasos y sesiones que se pueden ver y cerrar
 - Todo en ficheros JSON, con escritura a prueba de cortes de luz y backups automáticos
 - Actualización desde el panel, sin SSH
 
@@ -131,6 +141,11 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── history.json         # Historial de checks (hasta 10 080 entradas por sitio)
 ├── heartbeats.json      # Último ping de cada tarea (heartbeat)
 ├── metrics.json         # Métricas del servidor (RAM, CPU, disco)
+├── daily.json           # Resumen por día (historial de 90 días)
+├── incidents.json       # Incidencias y sus notas
+├── alerts.json          # Avisos enviados y pendientes
+├── state.json           # Lo que StatusMon recuerda entre reinicios
+├── sessions.json        # Sesiones abiertas (no va en los backups)
 ├── .secret              # Clave de cifrado AES-256 (generada automáticamente)
 ├── .sessionkey          # Clave que firma las sesiones (generada automáticamente)
 ├── .vapid.json          # Claves VAPID para Web Push (generadas automáticamente)
@@ -214,6 +229,31 @@ Con **ntfy**, escribe la URL de tu canal (`https://ntfy.sh/mi-canal` o la de tu 
 
 ---
 
+## Modo pantalla
+
+`/pantalla` muestra todos los servicios a la vez, con los caídos primero, y avisa si pierde la conexión. Para dejarlo en una tablet o una tele sin iniciar sesión, crea un token en **Ajustes → Datos** y pulsa **Copiar enlace de pantalla**. Quien tenga ese enlace ve los nombres y estados de todos los servicios, también los ocultos. Sin el enlace ni sesión, solo salen los públicos.
+
+---
+
+## Seguridad del acceso
+
+En **Ajustes** se activa la verificación en dos pasos (TOTP) y se ven las sesiones abiertas. Guarda los códigos de recuperación: sin ellos y sin la aplicación de códigos no se puede entrar.
+
+La página pública no muestra las direcciones de los servicios salvo que actives **Ajustes → Apariencia → Mostrar direcciones**.
+
+---
+
+## Integraciones
+
+Con un token creado en **Ajustes → Datos** (solo lectura, por la cabecera `Authorization: Bearer <token>`):
+
+- `/metrics` — formato Prometheus
+- `/api/integration/status` — resumen en JSON, para Home Assistant
+
+El propio apartado da los fragmentos de configuración listos para copiar.
+
+---
+
 ## Red StatusVerse
 
 Varias instalaciones pueden unirse para comprobar, unas desde otras, si un servicio está caído de verdad. Se activa en **Ajustes → Red**.
@@ -233,7 +273,7 @@ El token se obtiene con `POST /api/auth/login`.
 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | `/api/auth/login` | — | `{"password":"…"}` → devuelve `token` |
+| POST | `/api/auth/login` | — | `{"password":"…","code":"…"}` → devuelve `token` (`code` solo con verificación en dos pasos) |
 | GET | `/api/status` | * | Estado actual de todos los sitios |
 | GET | `/api/status/public` | — | Estado público (sin datos sensibles) |
 | GET | `/api/sites` | * | Lista de sitios |
@@ -243,11 +283,16 @@ El token se obtiene con `POST /api/auth/login`.
 | GET | `/api/history/:id` | * | Historial de checks. Params: `?since=<ms>&until=<ms>` |
 | GET | `/api/history/:id/csv` | * | Exportar historial como CSV. Params: `?since=<ms>&until=<ms>` |
 | GET | `/api/stats/:id` | * | Estadísticas calculadas. Params: `?since=<ms>&until=<ms>` |
-| GET/POST | `/api/heartbeat/<token>/ping` | — | Ping de una tarea. Params: `?status=ok\|fail&msg=<texto>` |
+| GET/POST | `/api/heartbeat/<token>/ping` | — | Ping de una tarea. Params: `?status=ok\|fail&msg=<texto>&size=<bytes>&duration=<segundos>` |
 | POST | `/api/sites/:id/ping-token` | * | Generar un token de ping nuevo (anula el anterior) |
 | POST | `/api/check/:id` | * | Forzar comprobación inmediata |
 | GET | `/api/health` | — | `{"ok":true,"version":"…","uptime":…}` — healthcheck público |
-| GET | `/badge/:nombre` | — | Badge SVG con el estado de un servicio público |
+| GET | `/badge/:nombre` | — | Badge SVG con el estado de un servicio público (por nombre, id o equipo) |
+| GET | `/status/rss.xml` | — | Incidencias de la página pública. Params: `?tag=<etiqueta>` |
+| GET | `/api/incidents/:id` | * | Incidencias de un servicio |
+| PUT | `/api/incidents/:id/:inicio` | * | Nota de una incidencia: `{"note":"…"}` (vacía la quita) |
+| GET | `/metrics` | token | Métricas para Prometheus |
+| GET | `/api/integration/status` | token | Resumen para Home Assistant |
 | GET | `/api/network/map` | — | Nodos visibles de la red |
 | GET | `/api/nas` | * | Stats del servidor (RAM, CPU, disco, temperatura) |
 | GET | `/api/releases` | — | Lista de versiones disponibles |
@@ -322,6 +367,8 @@ Además de tus servicios y avisos, StatusMon contacta con:
 - `api.github.com`, para saber si hay una versión nueva (como mucho una vez por hora)
 - `www.cloudflare.com`, para comparar la hora del servidor (cada 5 minutos)
 - `ipwho.is`, al arrancar y solo si no has elegido región
+- `rdap.org`, solo para los servicios en los que actives la caducidad del dominio
+- La dirección del vigilante externo, si la configuras
 - Otros nodos, solo si activas la red
 
 El navegador carga las tipografías y los iconos de `fonts.googleapis.com` y `cdn.jsdelivr.net`.
@@ -335,12 +382,20 @@ statusmon/
 ├── src/
 │   ├── server.js          # Backend Node.js + Express
 │   ├── heartbeats.js      # Estado de las tareas (heartbeats)
+│   ├── incidents.js       # Historial de incidencias y RSS
+│   ├── security.js        # Verificación en dos pasos (TOTP)
+│   ├── sessions.js        # Sesiones abiertas
+│   ├── integrations.js    # Prometheus y Home Assistant
+│   ├── kuma.js            # Importación desde Uptime Kuma
+│   ├── domain.js          # Caducidad de dominios (RDAP)
 │   ├── push.js            # Web Push VAPID (RFC 8291, sin npm extra)
 │   ├── metrics/           # Lectura de métricas del host
 │   └── network/           # Red StatusVerse: identidad, descubrimiento y verificación
 ├── public/
 │   ├── admin.html         # Panel de administración completo
 │   ├── status.html        # Página de estado pública
+│   ├── wall.html          # Modo pantalla
+│   ├── aurora.css         # Diseño Aurora
 │   ├── network.html       # Mapa y nodos de la red
 │   ├── about.html         # Instalación, releases y badges
 │   ├── widget.html        # Widget para incrustar
