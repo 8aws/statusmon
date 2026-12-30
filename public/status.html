@@ -172,6 +172,8 @@ footer a:hover{color:var(--text)}
 [data-card-style="pill"] .days{display:none}
 </style>
 <style id="theme-font-style"></style>
+<link rel="stylesheet" href="/aurora.css">
+<script>try{if(localStorage.getItem('sm_public_skin')==='aurora'){document.documentElement.dataset.skin='aurora';document.documentElement.dataset.theme='dark';}}catch{}</script>
 <link rel="apple-touch-icon" href="/icon-180.png">
 </head>
 <body>
@@ -204,6 +206,7 @@ footer a:hover{color:var(--text)}
   <!-- Overall status banner -->
   <div class="overall" id="overall" style="display:none">
     <div class="overall-dot"></div>
+    <div class="overall-ring" id="overall-ring" aria-hidden="true"><div><b id="ring-num">–</b><small>operativos</small></div></div>
     <div class="overall-text">
       <div class="overall-title" id="overall-title">–</div>
       <div class="overall-sub" id="overall-sub">–</div>
@@ -405,6 +408,10 @@ function render(data) {
   const overall = document.getElementById('overall');
   overall.style.display = 'flex';
   renderMaintenanceBanner(data.maintenances);
+  const counted = entries.filter(s => !s.maintenance).length;
+  document.getElementById('ring-num').textContent = `${up.length}/${counted}`;
+  document.getElementById('overall-ring').style.setProperty('--pct', counted ? up.length / counted * 100 : 100);
+  document.documentElement.dataset.state = data.maintenanceMode ? 'maint' : down.length ? 'down' : 'ok';
   renderIncidents(data.incidents);
   if (data.maintenanceMode) {
     overall.className = 'overall maint';
@@ -595,6 +602,14 @@ async function applyStatusTheme() {
     if (t.text)   { root.style.setProperty('--text', t.text); }
     if (t.accent) { root.style.setProperty('--accent', t.accent); root.style.setProperty('--accent2', t.accent+'1a'); }
     if (t.cardStyle && t.cardStyle !== 'default') document.body.dataset.cardStyle = t.cardStyle;
+    const aurora = t.skin === 'aurora';
+    try { localStorage.setItem('sm_public_skin', t.skin || ''); } catch {}
+    if (aurora) {
+      const light = !!root.style.getPropertyValue('--up'); // fondo claro elegido a mano
+      root.dataset.skin = 'aurora';
+      root.dataset.theme = light ? 'light' : 'dark';
+      if (!t.bg) document.getElementById('themeColor').content = '#070a1c';
+    } else { delete root.dataset.skin; delete root.dataset.theme; }
     if (t.title)  { document.getElementById('pageTitle').textContent = t.title; document.getElementById('logoTitle').textContent = t.title; }
     if (t.font) {
       // Load from sw font cache (sw.js intercepts Google Fonts and caches)

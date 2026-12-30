@@ -1,6 +1,6 @@
 const CACHE = 'statusmon-v5.9.2';
 const FONTS_CACHE = 'statusmon-fonts-v1';
-const STATIC = ['/', '/status', '/manifest.json', '/icon-192.svg', '/icon-512.svg', '/icon-180.png'];
+const STATIC = ['/', '/status', '/manifest.json', '/aurora.css', '/icon-192.svg', '/icon-512.svg', '/icon-180.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(STATIC)).then(() => self.skipWaiting()));

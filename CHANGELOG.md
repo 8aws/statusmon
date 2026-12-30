@@ -10,6 +10,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Al actualizar tendrás que iniciar sesión una vez.
 
 ### Added
+- **Tema Aurora** (opcional, en Ajustes → Apariencia) para el panel y para `/status`: fondo de luces que cambia con el estado, iconos grandes y, en la página pública, anillo de servicios operativos y tarjetas en mosaico.
 - **Avisos del servidor** — disco, memoria y CPU al límite, por los mismos canales que los servicios (Ajustes → Notificaciones).
 - **Dependencias entre servicios** — «depende de»: si cae el router o el proxy, avisa solo él, y el panel dice por quién cae cada uno.
 - **Recordatorios** mientras algo siga caído, **silenciar** un servicio durante horas o días y botón «Silenciar 1 h» en las notificaciones de ntfy.

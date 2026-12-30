@@ -466,6 +466,8 @@ textarea.setting-input{resize:vertical;line-height:1.5}
   .drag-handle{color:transparent;font-size:0;width:12px}
 }
 </style>
+<link rel="stylesheet" href="/aurora.css">
+<script>try{const u=JSON.parse(localStorage.getItem('statusmon_ui')||'{}');if(u.skin==='aurora'){document.documentElement.dataset.skin='aurora';document.documentElement.dataset.theme=u.dark?'dark':'light';}}catch{}</script>
 </head>
 <body>
 <div id="toast"></div>
@@ -1234,6 +1236,10 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         <div class="settings-section-title collapsible" onclick="toggleSection(this)"><span>Admin · solo en tu navegador</span><i class="ti ti-chevron-down sec-chev"></i></div>
         <div class="sec-content">
           <div class="setting-row">
+            <label for="cfg-skin"><div class="setting-label">Estilo</div><div class="setting-sub">Aurora: más color, más grande</div></label>
+            <select class="setting-input" id="cfg-skin" style="width:130px;text-align:left" onchange="previewSkin(this.value)"><option value="">Clásico</option><option value="aurora">Aurora</option></select>
+          </div>
+          <div class="setting-row">
             <label for="cfg-dark"><div class="setting-label">Tema oscuro</div></label>
             <label class="toggle"><input type="checkbox" id="cfg-dark"><span class="toggle-slider"></span></label>
           </div>
@@ -1242,6 +1248,13 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       <div class="settings-section">
         <div class="settings-section-title collapsible collapsed" onclick="toggleSection(this)"><span>Estado público · lo ven todos los visitantes</span><i class="ti ti-chevron-down sec-chev"></i></div>
         <div class="sec-content" style="display:none">
+      <div class="settings-section">
+        <div class="settings-section-title">Estilo</div>
+        <div class="setting-row">
+          <label for="sp-skin"><div class="setting-label">Diseño de la página</div><div class="setting-sub">Aurora: portada con anillo, tarjetas en mosaico y luces de fondo</div></label>
+          <select class="setting-input" id="sp-skin" style="width:130px;text-align:left"><option value="">Clásico</option><option value="aurora">Aurora</option></select>
+        </div>
+      </div>
       <div class="settings-section">
         <div class="settings-section-title">Preajustes</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:4px">
@@ -1637,7 +1650,13 @@ function loadUiCfg(){
 }
 function applyTheme(){
   document.documentElement.setAttribute('data-theme',uiCfg.dark?'dark':'light');
-  document.getElementById('themeColorMeta').content=uiCfg.dark?'#07080d':'#f4f5fb';
+  const aurora=uiCfg.skin==='aurora';
+  previewSkin(uiCfg.skin);
+  document.getElementById('themeColorMeta').content=aurora?(uiCfg.dark?'#070a1c':'#eef0ff'):uiCfg.dark?'#07080d':'#f4f5fb';
+}
+function previewSkin(skin){
+  if(skin==='aurora')document.documentElement.dataset.skin='aurora';
+  else delete document.documentElement.dataset.skin;
 }
 function applyNasVisibility(){
   const bar=document.getElementById('nasBar');
@@ -1666,6 +1685,7 @@ async function openSettings(){
   }catch{}
   // Sync UI cfg
   document.getElementById('cfg-dark').checked=uiCfg.dark;
+  document.getElementById('cfg-skin').value=uiCfg.skin||'';
   document.getElementById('cfg-nas').checked=uiCfg.nas;
   document.getElementById('cfg-nas-ram').checked=uiCfg.nasRam;
   document.getElementById('cfg-nas-cpu').checked=uiCfg.nasCpu;
@@ -2018,7 +2038,7 @@ function fmtMetricTime(d, presetH) {
   return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
 }
 
-function closeSettings(){
+function closeSettings(){applyTheme();
   document.getElementById('settingsOverlay').classList.remove('open');
 }
 document.getElementById('settingsOverlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeSettings();});
@@ -2051,7 +2071,7 @@ async function saveSettings(){
   const btn = document.getElementById('btn-save-settings');
   if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
   // UI settings → localStorage
-  uiCfg={dark:document.getElementById('cfg-dark').checked,nas:document.getElementById('cfg-nas').checked,nasRam:document.getElementById('cfg-nas-ram').checked,nasCpu:document.getElementById('cfg-nas-cpu').checked,nasDisk:document.getElementById('cfg-nas-disk').checked,nasLoad:document.getElementById('cfg-nas-load').checked};
+  uiCfg={skin:document.getElementById('cfg-skin').value,dark:document.getElementById('cfg-dark').checked,nas:document.getElementById('cfg-nas').checked,nasRam:document.getElementById('cfg-nas-ram').checked,nasCpu:document.getElementById('cfg-nas-cpu').checked,nasDisk:document.getElementById('cfg-nas-disk').checked,nasLoad:document.getElementById('cfg-nas-load').checked};
   localStorage.setItem(LS,JSON.stringify(uiCfg));
   applyTheme();applyNasVisibility();
   // Server settings → API (no restart needed)
@@ -2084,6 +2104,7 @@ async function saveSettings(){
       showTtfb:document.getElementById('sp-show-ttfb').checked,
       showUptime:document.getElementById('sp-show-uptime').checked,
       showIncidents:document.getElementById('sp-show-incidents').checked,
+      skin:document.getElementById('sp-skin').value,
     },
     autoBackupInterval:parseInt(document.getElementById('cfg-auto-backup').value)||0,
   };
@@ -2181,6 +2202,7 @@ function loadStatusPageTab(){
   ['bg','text','accent'].forEach(k=>{_spSet[k]=!!sp[k];setSpColor(k,sp[k]||SP_DEFAULT[k]);});
   document.getElementById('sp-font').value=sp.font||'';
   document.getElementById('sp-title').value=sp.title||'';
+  document.getElementById('sp-skin').value=sp.skin||'';
   document.getElementById('sp-show-ttfb').checked=sp.showTtfb!==false;
   document.getElementById('sp-show-uptime').checked=sp.showUptime!==false;
   document.getElementById('sp-show-incidents').checked=sp.showIncidents!==false;
@@ -2799,6 +2821,7 @@ function renderList(){
   document.getElementById('s-ttfb').textContent=fmt(avgTtfb);
   renderKindFilter();
   renderDownBar();
+  document.documentElement.dataset.state=down?'down':'ok';
   if(!sites.length){document.getElementById('sitesGrid').innerHTML='<div class="empty"><h3>Sin servicios</h3><p>Añade tu primer sitio.</p></div>';return;}
 
   // Group by tags
