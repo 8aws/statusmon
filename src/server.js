@@ -79,6 +79,8 @@ const weekly = require('./report');
 const httpOpts = require('./httpopts');
 const domains = require('./domain');
 const incidentLog = require('./incidents');
+const integrations = require('./integrations');
+const kuma = require('./kuma');
 const netVerify = require('./network/verify');
 const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
@@ -160,12 +162,14 @@ function preserveCorrupt(file) {
   } catch { /* best effort */ }
 }
 
+// Las importaciones pueden pasar de los 100 KB de serie
+app.use('/api/import', express.json({ limit: '2mb' }));
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 
 // Auth middleware for all /api/* except public endpoints
 app.use('/api', (req, res, next) => {
-  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/'];
+  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/', '/api/integration/'];
   const isFavicon = /^\/sites\/[^/]+\/favicon$/.test(req.path);
   if (PUBLIC.some(p => req.path.startsWith(p.replace('/api',''))) || isFavicon) return next();
   return requireAuth(req, res, next);
@@ -1970,6 +1974,7 @@ app.put('/api/config', (req, res) => {
   // La contraseña de acceso solo se cambia en /api/auth/password
   const updated = { ...current, ...req.body, auth: current.auth };
   delete updated.serverTimezone; // solo informativo
+  updated.apiToken = current.apiToken; // se crea y se quita en su propia ruta
   if (updated.timezone && !maintenance.isZone(updated.timezone)) return res.status(400).json({ error: 'Zona horaria no válida' });
   // Preserve existing password if frontend sends placeholder
   if (updated.smtp?.pass === PASS_PLACEHOLDER) {
@@ -2704,7 +2709,7 @@ app.get('/api/sites/:id/favicon', async (req, res) => {
 // ─── Export / Import ──────────────────────────────────────────────
 app.get('/api/export', (req, res) => {
   const cfg  = loadConfig();
-  const { auth, ...safe } = cfg; // sin el hash de acceso
+  const { auth, apiToken, ...safe } = cfg; // sin el hash de acceso ni el token
   if (safe.smtp?.pass) safe.smtp = { ...safe.smtp, pass: '' }; // strip password
   const payload = { version: APP_VERSION, exportedAt: new Date().toISOString(), sites: loadSites(), config: safe };
   res.setHeader('Content-Disposition', `attachment; filename="statusmon-backup-${Date.now()}.json"`);
@@ -2727,6 +2732,7 @@ app.post('/api/import', (req, res) => {
     if (config) {
       const cur = loadConfig();
       const merged = { ...cur, ...config, auth: cur.auth }; // no cambia la contraseña de acceso
+      merged.apiToken = cur.apiToken;
       // Preserve SMTP password if not present in import
       if (!config.smtp?.pass) merged.smtp = { ...(merged.smtp||{}), pass: cur.smtp?.pass || '' };
       saveConfig(merged);
@@ -2734,6 +2740,84 @@ app.post('/api/import', (req, res) => {
     res.json({ ok: true, sitesImported });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
+
+// Uptime Kuma: se añaden los monitores que aún no estén
+app.post('/api/import/kuma', (req, res) => {
+  let found;
+  try { found = kuma.parse(req.body); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
+  const data = loadSites();
+  const key = s => (hb.isHeartbeat(s) ? `hb:${s.name.toLowerCase()}` : `${s.url}`.replace(/\/+$/, '').toLowerCase());
+  const have = new Set(data.sites.map(key));
+  const out = { imported: 0, skipped: [], notes: [] };
+  const base = Date.now();
+  for (const item of found) {
+    const skip = reason => out.skipped.push({ name: item.name, reason });
+    if (item.skip) { skip(item.skip); continue; }
+    const { site, notes } = item;
+    const isHb = site.type === 'heartbeat';
+    site.url = isHb ? hb.defaultUrl(site.name) : normalizeUrl(site.url);
+    if (!site.url) { skip('dirección no válida'); continue; }
+    if (site.request) {
+      try { site.request = httpOpts.normalize(site.request); }
+      catch (e) { notes.push(e.message); site.request = null; }
+      if (!site.request) delete site.request;
+    }
+    if (have.has(key(site))) { skip('ya estaba'); continue; }
+    site.id = `${base}${out.imported}`;
+    site.timeout = site.timeout || loadConfig().defaultTimeout || 10000;
+    if (isHb) hb.normalizeSite(site);
+    have.add(key(site));
+    data.sites.push(site);
+    out.imported++;
+    notes.forEach(n => out.notes.push({ name: item.name, note: n }));
+    if (isHb) setHeartbeatStatus(site, hb.evaluate(site), Date.now());
+  }
+  if (out.imported) saveSites(data);
+  res.json({ ok: true, ...out });
+});
+
+// ─── Prometheus, Home Assistant y similares ───────────────────────
+app.post('/api/integration-token', (req, res) => {
+  const cfg = loadConfig();
+  cfg.apiToken = crypto.randomBytes(24).toString('base64url');
+  saveConfig(cfg);
+  res.json({ ok: true, token: cfg.apiToken });
+});
+app.delete('/api/integration-token', (req, res) => {
+  const cfg = loadConfig();
+  delete cfg.apiToken;
+  saveConfig(cfg);
+  res.json({ ok: true });
+});
+// Sin token creado no hay nada; con él, solo por la cabecera (no en la URL,
+// que acaba en los registros)
+function withToken(handler) {
+  return (req, res) => {
+    const token = loadConfig().apiToken;
+    if (!token) return res.status(404).json({ error: 'Not found' });
+    const hash = v => crypto.createHash('sha256').update(String(v)).digest();
+    const given = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1] || '';
+    if (!crypto.timingSafeEqual(hash(given), hash(token))) return res.status(401).json({ error: 'Token no válido' });
+    res.setHeader('Cache-Control', 'no-store');
+    handler(req, res);
+  };
+}
+function integrationRows() {
+  return loadSites().sites.map(site => {
+    const s = status[site.id] || {};
+    const maintenance_ = site.maintenance || loadConfig().maintenanceMode || inMaintenanceWindow(site);
+    const state = site.paused ? 'paused' : maintenance_ ? 'maintenance' : s.up === true ? 'up' : s.up === false ? 'down' : 'pending';
+    const domain = domainInfo(site);
+    return {
+      id: site.id, name: site.name, kind: siteKind(site), state,
+      responseTime: s.responseTime ?? null, uptime24h: publicStats(site.id)?.uptime24h ?? null,
+      sslDays: s.ssl?.daysLeft ?? null, domainDays: domain?.daysLeft ?? null, lastCheck: s.lastCheck ?? null,
+    };
+  });
+}
+app.get('/api/integration/status', withToken((req, res) => res.json(integrations.summary(integrationRows(), APP_VERSION))));
+app.get('/metrics', withToken((req, res) => res.type('text/plain; version=0.0.4; charset=utf-8').send(integrations.prometheus(integrationRows(), APP_VERSION))));
 
 // ─── Public status-page theme (no auth needed) ────────────────────
 app.get('/api/status-theme', (req, res) => {

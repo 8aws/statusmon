@@ -1080,6 +1080,25 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       </div>
 
       <div class="settings-section">
+        <div class="settings-section-title">Venir de Uptime Kuma</div>
+        <div class="setting-sub" style="margin-bottom:10px">Elige la copia en JSON que exporta Kuma. Los servicios se añaden ocultos en la página pública; los que ya tengas se saltan.</div>
+        <button class="btn btn-sm" onclick="document.getElementById('kuma-file').click()">↑ Importar de Uptime Kuma</button>
+        <input type="file" id="kuma-file" accept=".json" style="display:none" onchange="importKuma(this)">
+        <div id="kuma-result" style="font-size:12px;margin-top:8px;color:var(--muted);line-height:1.6;max-height:180px;overflow:auto"></div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">Prometheus y Home Assistant</div>
+        <div class="setting-sub" style="margin-bottom:10px">Con un token, otras herramientas pueden leer el estado de todos tus servicios (solo leer).</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm" id="api-token-new" onclick="newApiToken()">Crear token</button>
+          <button class="btn btn-sm" id="api-token-copy" onclick="navigator.clipboard?.writeText(serverCfg.apiToken).then(()=>showToast('Token copiado','ok'))">Copiar token</button>
+          <button class="btn btn-sm" id="api-token-del" onclick="deleteApiToken()">Quitar</button>
+        </div>
+        <pre id="api-token-help" style="font-size:11px;color:var(--muted);background:var(--faint);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:10px;white-space:pre-wrap;word-break:break-all"></pre>
+      </div>
+
+      <div class="settings-section">
         <div class="settings-section-title">Backup automático</div>
         <div class="setting-row">
           <label for="cfg-auto-backup"><div class="setting-label">Intervalo de backup</div><div class="setting-sub">0 = desactivado. Máx. 10 backups guardados.</div></label>
@@ -1629,6 +1648,8 @@ async function openSettings(){
   document.getElementById('cfg-maint').checked=serverCfg.maintenanceMode||false;
   fillTimezones();
   document.getElementById('cfg-alertChecks').value=serverCfg.alertAfterChecks||2;
+  showApiToken();
+  document.getElementById('kuma-result').textContent='';
   const rep={enabled:false,day:1,hour:9,...serverCfg.report};
   document.getElementById('cfg-report-hour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
   document.getElementById('cfg-report-enabled').checked=rep.enabled;
@@ -2044,6 +2065,38 @@ async function saveSettings(){
 }
 
 // ─── Export / Import ──────────────────────────────────────────────
+async function importKuma(input){
+  const file=input.files[0];if(!file)return;
+  const el=document.getElementById('kuma-result');
+  el.textContent='Importando…';
+  try{
+    const res=await apiFetch('/api/import/kuma',{method:'POST',headers:authHeaders(),body:await file.text()});
+    const d=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(d.error||'No se pudo importar');
+    el.innerHTML=`<b style="color:var(--up)">✓ ${d.imported} importado${d.imported===1?'':'s'}</b>`+
+      d.skipped.map(x=>`<br>Sin importar: ${esc(x.name)} — ${esc(x.reason)}`).join('')+
+      d.notes.map(x=>`<br>Revisa ${esc(x.name)}: ${esc(x.note)}`).join('');
+    await fetchAll();
+  }catch(e){el.textContent='Error: '+e.message;}
+  input.value='';
+}
+function showApiToken(){
+  const t=serverCfg.apiToken;
+  document.getElementById('api-token-new').textContent=t?'Cambiar token':'Crear token';
+  ['api-token-copy','api-token-del','api-token-help'].forEach(id=>document.getElementById(id).style.display=t?'':'none');
+  if(t)document.getElementById('api-token-help').textContent=`Token: ${t}\n\n# Prometheus\n- job_name: statusmon\n  authorization: { credentials: "${t}" }\n  static_configs: [{ targets: ["${location.host}"] }]\n\n# Home Assistant (configuration.yaml)\nrest:\n  - resource: ${location.origin}/api/integration/status\n    headers: { Authorization: "Bearer ${t}" }\n    sensor:\n      - name: StatusMon caídos\n        value_template: "{{ value_json.down }}"`;
+}
+async function newApiToken(){
+  if(serverCfg.apiToken&&!confirm('¿Cambiar el token? Lo que use el actual dejará de funcionar.'))return;
+  const res=await apiFetch('/api/integration-token',{method:'POST',headers:authHeaders()});
+  if(!res.ok)return showToast('No se pudo crear','error');
+  serverCfg.apiToken=(await res.json()).token;showApiToken();
+}
+async function deleteApiToken(){
+  if(!confirm('¿Quitar el token? Prometheus y Home Assistant dejarán de poder leer.'))return;
+  const res=await apiFetch('/api/integration-token',{method:'DELETE',headers:authHeaders()});
+  if(res.ok){delete serverCfg.apiToken;showApiToken();}
+}
 async function exportConfig(){
   try{
     const res=await apiFetch('/api/export');
