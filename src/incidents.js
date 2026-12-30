@@ -1,0 +1,85 @@
+// ─── Historial de incidencias ─────────────────────────────────────
+// Una incidencia empieza tras varios fallos seguidos (los mismos que hacen falta
+// para avisar) y acaba con la primera comprobación que responde.
+
+const KEEP = 90 * 86400000;
+const MAX = 500;
+const fails = new Map(); // id → { n, since }
+
+const isOpen = id => i => i.id === id && i.end === null;
+
+// Cierra la que esté abierta; true si había alguna
+function close(list, id, now) {
+  fails.delete(id);
+  const open = list.find(isOpen(id));
+  if (open) open.end = now;
+  return !!open;
+}
+
+// up: resultado de la comprobación. quiet: en mantenimiento, no abre nada
+function track(list, { id, up, quiet, after = 2, now = Date.now() }) {
+  if (up === null) return false;
+  if (up) return close(list, id, now);
+  if (quiet) { fails.delete(id); return false; }
+  if (list.some(isOpen(id))) return false;
+  const f = fails.get(id) || { n: 0, since: now };
+  f.n++;
+  fails.set(id, f);
+  if (f.n < after) return false;
+  fails.delete(id);
+  list.push({ id, start: f.since, end: null });
+  prune(list, now);
+  return true;
+}
+
+function prune(list, now) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].end !== null && list[i].end < now - KEEP) list.splice(i, 1);
+  }
+  if (list.length > MAX) list.splice(0, list.length - MAX);
+}
+
+function remove(list, id) {
+  fails.delete(id);
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].id === id) list.splice(i, 1);
+}
+
+// Las de los servicios dados (id → nombre), de la más reciente a la más antigua.
+// No lleva direcciones ni motivos: es lo que se publica
+function visible(list, names, { days = 30, limit = 30, now = Date.now() } = {}) {
+  return list
+    .filter(i => names.has(i.id) && (i.end === null || i.end >= now - days * 86400000))
+    .sort((a, b) => b.start - a.start)
+    .slice(0, limit)
+    .map(i => ({ key: `${i.id}-${i.start}`, name: names.get(i.id), start: i.start, end: i.end }));
+}
+
+const xml = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+  .replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+
+function rss(incidents, { title, link, span }) {
+  const events = incidents.flatMap(i => [
+    { id: `${i.key}-down`, ts: i.start, title: `🔴 ${i.name}: caído`, text: `${i.name} dejó de responder.` },
+    ...(i.end ? [{ id: `${i.key}-up`, ts: i.end, title: `🟢 ${i.name}: recuperado`, text: `${i.name} vuelve a responder tras ${span(i.end - i.start)}.` }] : []),
+  ]).sort((a, b) => b.ts - a.ts).slice(0, 50);
+  const items = events.map(e => `    <item>
+      <title>${xml(e.title)}</title>
+      <description>${xml(e.text)}</description>
+      <link>${xml(link)}</link>
+      <guid isPermaLink="false">${xml(e.id)}</guid>
+      <pubDate>${new Date(e.ts).toUTCString()}</pubDate>
+    </item>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>${xml(title)}</title>
+    <link>${xml(link)}</link>
+    <description>Incidencias de los últimos 30 días</description>
+    <language>es</language>
+${items}
+  </channel>
+</rss>
+`;
+}
+
+module.exports = { track, close, remove, prune, visible, rss };

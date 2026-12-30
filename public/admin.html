@@ -1263,6 +1263,10 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           <label class="toggle"><input type="checkbox" id="sp-show-ttfb" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
+          <div><div class="setting-label">Mostrar incidencias</div><div class="setting-sub">Lista de los últimos 30 días y canal RSS en /status/rss.xml</div></div>
+          <label class="toggle"><input type="checkbox" id="sp-show-incidents" checked><span class="toggle-slider"></span></label>
+        </div>
+        <div class="setting-row">
           <div><div class="setting-label">Mostrar uptime</div></div>
           <label class="toggle"><input type="checkbox" id="sp-show-uptime" checked><span class="toggle-slider"></span></label>
         </div>
@@ -2024,6 +2028,7 @@ async function saveSettings(){
       title:document.getElementById('sp-title').value||'',
       showTtfb:document.getElementById('sp-show-ttfb').checked,
       showUptime:document.getElementById('sp-show-uptime').checked,
+      showIncidents:document.getElementById('sp-show-incidents').checked,
     },
     autoBackupInterval:parseInt(document.getElementById('cfg-auto-backup').value)||0,
   };
@@ -2091,6 +2096,7 @@ function loadStatusPageTab(){
   document.getElementById('sp-title').value=sp.title||'';
   document.getElementById('sp-show-ttfb').checked=sp.showTtfb!==false;
   document.getElementById('sp-show-uptime').checked=sp.showUptime!==false;
+  document.getElementById('sp-show-incidents').checked=sp.showIncidents!==false;
   _spCardStyle=sp.cardStyle||'default';
   updateCardStyleBtns();
   // Bind color pickers ↔ hex inputs

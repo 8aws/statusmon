@@ -7,6 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title id="pageTitle">Estado de servicios</title>
+<link rel="alternate" type="application/rss+xml" title="Incidencias" href="/status/rss.xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
@@ -81,6 +82,12 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 
 /* ── Service list ── */
 .section-title{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;margin-bottom:10px}
+.past{display:grid;grid-template-columns:60px 1fr auto;gap:10px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px}
+.past-day{color:var(--muted);font-size:12px}
+.past-name{font-weight:600}
+.past-when{color:var(--muted);font-size:12px;text-align:right}
+.past.open .past-when{color:var(--down)}
+@media(max-width:560px){.past{grid-template-columns:60px 1fr}.past-when{grid-column:2;text-align:left}}
 .service-card{background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:14px 18px;margin-bottom:8px;display:grid;grid-template-columns:10px 1fr repeat(3,90px);align-items:start;gap:14px;border-left:3px solid transparent;transition:border-color .15s}
 .service-card.up{border-left-color:var(--up)}.service-card.down{border-left-color:var(--down)}.service-card.unknown{border-left-color:var(--muted)}
 .s-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
@@ -230,6 +237,14 @@ footer a:hover{color:var(--text)}
   <div class="section-title" id="servicesTitle" style="display:none">Servicios</div>
   <div id="servicesList"><div style="text-align:center;padding:60px 20px;color:var(--muted)">Cargando…</div></div>
 
+  <section id="historySection" style="display:none;margin-top:36px">
+    <div class="section-title" style="display:flex;justify-content:space-between;gap:10px">
+      <span>Incidencias de los últimos 30 días</span>
+      <a id="rssLink" href="/status/rss.xml" style="color:var(--muted);text-decoration:none"><i class="ti ti-rss"></i> RSS</a>
+    </div>
+    <div id="historyList"></div>
+  </section>
+
   <!-- Community banner -->
 <div style="margin-top:48px;background:linear-gradient(135deg,rgba(108,99,255,.12),rgba(42,255,160,.08));border:1px solid rgba(108,99,255,.25);border-radius:14px;padding:28px 32px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap">
   <div>
@@ -313,6 +328,21 @@ async function checkIfLoggedIn() {
 
 // ─── Sparkline ───────────────────────────────────────────────────
 // Una barra por día; `today` viene del servidor, en su zona horaria
+function renderIncidents(list) {
+  const section = document.getElementById('historySection');
+  section.style.display = list ? 'block' : 'none';
+  if (!list) return;
+  document.getElementById('rssLink').href = '/status/rss.xml' + (activeTag && activeTag !== 'all' ? `?tag=${encodeURIComponent(activeTag)}` : '');
+  const time = ts => new Date(ts).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  const day = ts => new Date(ts).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+  const span = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`; };
+  document.getElementById('historyList').innerHTML = list.length ? list.map(i => `
+    <div class="past ${i.end ? '' : 'open'}">
+      <span class="past-day">${day(i.start)}</span>
+      <span class="past-name">${esc(i.name)}</span>
+      <span class="past-when">${i.end ? `${time(i.start)} – ${day(i.end) === day(i.start) ? '' : day(i.end) + ' '}${time(i.end)} · ${span(i.end - i.start)}` : `desde las ${time(i.start)} · sigue`}</span>
+    </div>`).join('') : '<div class="past"><span class="past-when">Sin incidencias.</span></div>';
+}
 function renderDays(days, today) {
   if (!days) return '';
   const base = Date.parse(today + 'T00:00:00Z');
@@ -371,6 +401,7 @@ function render(data) {
   const overall = document.getElementById('overall');
   overall.style.display = 'flex';
   renderMaintenanceBanner(data.maintenances);
+  renderIncidents(data.incidents);
   if (data.maintenanceMode) {
     overall.className = 'overall maint';
     document.getElementById('overall-title').innerHTML = '<i class="ti ti-tool"></i> Mantenimiento en curso';

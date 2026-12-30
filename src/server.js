@@ -78,6 +78,7 @@ const hostAlerts = require('./hostalerts');
 const weekly = require('./report');
 const httpOpts = require('./httpopts');
 const domains = require('./domain');
+const incidentLog = require('./incidents');
 const netVerify = require('./network/verify');
 const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
@@ -93,6 +94,7 @@ const METRICS_FILE = path.join(DATA_DIR, 'metrics.json');
 const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
 const DAILY_FILE = path.join(DATA_DIR, 'daily.json');
 const STATE_FILE = path.join(DATA_DIR, 'state.json'); // lo que StatusMon recuerda de sí mismo
+const INCIDENTS_FILE = path.join(DATA_DIR, 'incidents.json');
 const ALERTS_FILE = path.join(DATA_DIR, 'alerts.json');
 // BACKUPS_DIR defaults INSIDE /data for backwards compat, but should point to a
 // SEPARATE host volume so a loss/corruption of /data doesn't take backups with it.
@@ -1314,7 +1316,28 @@ function notify(site, result, type, pushMessage) {
   }
 }
 
+// ─── Incidencias ──────────────────────────────────────────────────
+let incidents = [];
+try { incidents = JSON.parse(fs.readFileSync(INCIDENTS_FILE, 'utf8')).filter(i => i && typeof i.id === 'string' && Number(i.start)); } catch {}
+function saveIncidents() {
+  try { atomicWriteFileSync(INCIDENTS_FILE, JSON.stringify(incidents)); }
+  catch (e) { console.warn('[incidencias] no se pudieron guardar:', e.message); }
+}
+// Silenciado o dependiente también cuenta: el historial dice lo que pasó
+function trackIncident(site, result) {
+  const cfg = loadConfig();
+  const quiet = cfg.maintenanceMode || site.maintenance || inMaintenanceWindow(site);
+  const after = hb.isHeartbeat(site) ? 1 : (cfg.alertAfterChecks || 2);
+  if (incidentLog.track(incidents, { id: site.id, up: result.up, quiet, after })) saveIncidents();
+}
+// Solo servicios visibles en la página pública
+function publicIncidents(sites, tag) {
+  const names = new Map(sites.filter(s => s.public !== false && (!tag || tag === 'all' || (s.tags || []).some(t => t.toLowerCase() === tag.toLowerCase()))).map(s => [s.id, s.name]));
+  return incidentLog.visible(incidents, names);
+}
+
 async function handleAlerts(site, result) {
+  trackIncident(site, result);
   if (result.up === null) return;        // heartbeat pendiente: ni caído ni recuperado
   const cfg = loadConfig();
   if (cfg.maintenanceMode) return;
@@ -2017,7 +2040,7 @@ app.get('/api/status/public', (req, res) => {
   });
   const cfg = loadConfig();
   // Ocultar en la página pública también quita el dato de la respuesta
-  const { showUptime, showTtfb } = cfg.statusPage || {};
+  const { showUptime, showTtfb, showIncidents } = cfg.statusPage || {};
   Object.values(pub).forEach(s => {
     if (showUptime === false) {
       s.uptimePct = null;
@@ -2035,7 +2058,8 @@ app.get('/api/status/public', (req, res) => {
   ).sort((a, b) => a.start - b.start).slice(0, 20);
   // Available tags for filter UI (sin las de sitios ocultos)
   const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
-  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances, today });
+  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances, today,
+    incidents: showIncidents === false ? null : publicIncidents(sites, tag) });
 });
 
 // Probar un servicio antes de darlo de alta: comprueba y no guarda nada
@@ -2134,6 +2158,8 @@ app.delete('/api/sites/:id', (req, res) => {
   data.sites.forEach(s => { if (s.dependsOn === req.params.id) delete s.dependsOn; });
   saveSites(data);
   delete status[req.params.id]; delete history[req.params.id]; delete dailyStats[req.params.id]; delete alertState[req.params.id];
+  incidentLog.remove(incidents, req.params.id);
+  saveIncidents();
   saveAlertState();
   hb.remove(req.params.id);
   saveHistory(history);
@@ -2179,6 +2205,8 @@ app.post('/api/sites/:id/pause', (req, res) => {
   saveSites(data);
   if (!site.paused && hb.isHeartbeat(site)) { hb.rearm(site); setHeartbeatStatus(site, hb.evaluate(site), Date.now()); }
   if (status[site.id]) status[site.id].paused = site.paused;
+  // Pausado ya no se sabe cómo está: la incidencia no puede quedar abierta
+  if (site.paused && incidentLog.close(incidents, site.id, Date.now())) saveIncidents();
   res.json({ ok: true, paused: site.paused });
 });
 
@@ -2775,6 +2803,8 @@ app.delete('/api/history/:id', (req, res) => {
     const backup = createBackup('pre-clear-all');
     history = {};
     dailyStats = {};
+    incidents = [];
+    saveIncidents();
     saveHistory(history);
     res.json({ ok: true, backup: backup.name });
   } else {
@@ -2782,6 +2812,8 @@ app.delete('/api/history/:id', (req, res) => {
     const backup = createBackup(`pre-clear-${id}`);
     history[id] = [];
     delete dailyStats[id];
+    incidentLog.remove(incidents, id);
+    saveIncidents();
     saveHistory(history);
     res.json({ ok: true, backup: backup.name });
   }
@@ -3394,6 +3426,18 @@ app.post('/api/mail/test', requireAuth, async (req, res) => {
 // ─── Page routes ──────────────────────────────────────────────────
 // Root → public status page
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, '../public/status.html')));
+app.get('/status/rss.xml', (req, res) => {
+  const cfg = loadConfig();
+  if (cfg.statusPage?.showIncidents === false) return res.status(404).send('Not found');
+  // La dirección configurada; si no, la pedida, siempre que sea un nombre normal
+  const host = /^[\w.\-]+(:\d+)?$|^\[[0-9a-f:]+\](:\d+)?$/i.test(req.get('host') || '') ? req.get('host') : 'localhost';
+  const base = publicBase(cfg.publicUrl) || `${req.protocol}://${host}`;
+  const tag = typeof req.query.tag === 'string' ? req.query.tag : null;
+  res.type('application/rss+xml').send(incidentLog.rss(publicIncidents(loadSites().sites, tag), {
+    title: cfg.statusPage?.title || 'Estado de los servicios', link: `${base}/status`, span: hb.fmtSpan,
+  }));
+});
+
 app.get('/status', (req, res) => res.sendFile(path.join(__dirname, '../public/status.html')));
 app.get('/status/:tag', (req, res) => res.sendFile(path.join(__dirname, '../public/status.html')));
 
