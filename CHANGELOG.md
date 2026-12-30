@@ -39,6 +39,7 @@ Al actualizar tendrás que iniciar sesión una vez.
 - **Panel más compacto:** las métricas del servidor van en una tira que oculta las que no tienen dato.
 
 ### Fixed
+- Las insignias `/badge/…` podían quedarse con un estado antiguo en los navegadores que ya habían abierto StatusMon.
 - **Las comprobaciones van en paralelo** (hasta 25 a la vez): un servicio lento o caído ya no retrasa a los demás ni sus avisos.
 - **Los avisos sobreviven a un reinicio** — no se repite el «caído», el «recuperado» llega aunque el servicio volviera con StatusMon apagado y un aviso sin entregar se reintenta al arrancar.
 - El aviso de mantenimiento de `/status` no se mostraba a los visitantes.
