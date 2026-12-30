@@ -5,6 +5,27 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
+## [Sin publicar]
+
+### Added
+- **Zona horaria configurable** (Ajustes → Servidor) para las ventanas de mantenimiento y las fechas de los correos. Sin elegir ninguna se usa la del servidor, como hasta ahora. El editor indica en qué zona están las horas y permite usar la de tu navegador.
+- Las ventanas de mantenimiento pueden cruzar la medianoche (de 23:00 a 01:00).
+
+### Fixed
+- **Las comprobaciones van en paralelo** (hasta 25 a la vez): un servicio lento o caído ya no retrasa a los demás ni sus avisos.
+- **Los avisos sobreviven a un reinicio** — no se repite el «caído», el «recuperado» llega aunque el servicio volviera con StatusMon apagado y un aviso sin entregar se reintenta al arrancar.
+- El aviso de mantenimiento de `/status` no se mostraba a los visitantes.
+- Una ventana de mantenimiento en curso se refleja como tal en `/status` y en la red.
+- Reordenar los servicios no se guardaba.
+- Correo: el modo «Directo» no entregaba, y el SMTP propio no usaba STARTTLS ni codificaba bien asuntos con acentos.
+- Las direcciones IPv6 escritas entre corchetes fallaban en comprobaciones y webhooks.
+- Ocultar el uptime o el tiempo de respuesta en `/status` no los ocultaba; ahora tampoco se envían.
+- «Borrar todos los backups» fallaba en Docker.
+- Telegram rechazaba avisos de servicios con `_` en el nombre o la dirección.
+- Un fallo pasajero al leer `sites.json` ya no restaura una copia antigua.
+
+---
+
 ## [5.9.2] — 2026-12-30
 
 ⚠️ **Actualización de seguridad recomendada.** Después de actualizar tendrás que iniciar sesión una vez.

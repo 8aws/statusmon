@@ -296,7 +296,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:10px 20px;font-family:var(--mono);font-size:12px;color:var(--text);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:9999;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.ok{border-color:var(--up);color:var(--up)}
-#toast.err{border-color:var(--down);color:var(--down)}
+#toast.err,#toast.error{border-color:var(--down);color:var(--down)}
 .restart-overlay{position:fixed;inset:0;background:rgba(7,8,13,.92);z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
 .restart-countdown{font-family:var(--mono);font-size:64px;font-weight:700;color:var(--accent);line-height:1}
 .restart-msg{font-family:var(--sans);font-size:14px;color:var(--muted);text-align:center}
@@ -780,6 +780,10 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
             <input class="setting-input" type="number" id="cfg-timeout" value="10000" min="1000" max="30000">
             <span class="setting-unit">ms</span>
           </div>
+        </div>
+        <div class="setting-row">
+          <label for="cfg-timezone"><div class="setting-label">Zona horaria</div><div class="setting-sub">Para las ventanas de mantenimiento y las fechas de los correos</div></label>
+          <select class="setting-input" id="cfg-timezone" style="max-width:200px;width:auto"></select>
         </div>
         <div class="setting-row">
           <label for="cfg-nas-interval"><div class="setting-label">Refresco del servidor</div><div class="setting-sub">0 = desactivado. Recomendado ≥30s</div></label>
@@ -1391,6 +1395,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
       </div>
       <div class="settings-section-title" style="margin-bottom:6px">Ventanas programadas</div>
       <div class="setting-sub" style="margin-bottom:12px">Define ventanas de mantenimiento programado. Las alertas se silencian durante estos periodos.</div>
+      <div id="e-maint-zone" style="font-size:11px;color:var(--muted);margin-bottom:8px"></div>
       <div id="e-maint-list" style="margin-bottom:12px"></div>
       <button class="btn btn-sm" onclick="addMaintWindow()" style="width:100%">+ Añadir ventana</button>
     </div>
@@ -1511,6 +1516,7 @@ async function openSettings(){
   document.getElementById('cfg-peers-memory').checked=serverCfg.peersMemoryOnly!==false;
   document.getElementById('cfg-nas-interval').value=serverCfg.nasRefreshInterval||30;
   document.getElementById('cfg-maint').checked=serverCfg.maintenanceMode||false;
+  fillTimezones();
   document.getElementById('cfg-alertChecks').value=serverCfg.alertAfterChecks||2;
   document.getElementById('cfg-wh-enabled').checked=serverCfg.webhook?.enabled||false;
   toggleCollapse('wh-body',serverCfg.webhook?.enabled||false);
@@ -1859,6 +1865,7 @@ async function saveSettings(){
     peersMemoryOnly:document.getElementById('cfg-peers-memory').checked,
     nasRefreshInterval:parseInt(document.getElementById('cfg-nas-interval').value)||30,
     maintenanceMode:document.getElementById('cfg-maint').checked,
+    timezone:document.getElementById('cfg-timezone').value,
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
     webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5},
     smtp:buildMailCfg(),
@@ -2731,7 +2738,31 @@ function removeEditTag(i){_editTags.splice(i,1);renderEditTags();}
 
 // Maintenance windows
 const DAYS_ES=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+// ─── Zona horaria ─────────────────────────────────────────────────
+const browserZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'';
+const activeZone=()=>serverCfg.timezone||serverCfg.serverTimezone||'UTC';
+function fillTimezones(){
+  const el=document.getElementById('cfg-timezone');
+  const zones=new Set(Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[browserZone()]);
+  if(serverCfg.timezone)zones.add(serverCfg.timezone);
+  el.innerHTML=`<option value="">Del servidor (${esc(serverCfg.serverTimezone||'UTC')})</option>`+[...zones].filter(Boolean).sort().map(z=>`<option value="${esc(z)}">${esc(z)}</option>`).join('');
+  el.value=serverCfg.timezone||'';
+}
+function renderMaintZone(){
+  const el=document.getElementById('e-maint-zone'),mine=browserZone();
+  const other=mine&&mine!==activeZone();
+  el.innerHTML=`Horas en la zona <strong>${esc(activeZone())}</strong>.`+(other?` <button type="button" class="btn-sm" onclick="useBrowserZone()">Usar ${esc(mine)}</button>`:'')+' Si el fin es anterior al inicio, la ventana termina al día siguiente.';
+}
+async function useBrowserZone(){
+  const res=await apiFetch('/api/config',{method:'PUT',headers:authHeaders(),body:JSON.stringify({timezone:browserZone()})});
+  if(!res.ok)return showToast('No se pudo cambiar la zona horaria','error');
+  serverCfg={...serverCfg,...(await res.json()).config};
+  renderMaintZone();
+  showToast('✓ Zona horaria: '+activeZone(),'ok');
+}
+
 function renderMaintWindows(){
+  renderMaintZone();
   const el=document.getElementById('e-maint-list');
   if(!_editMaintWindows.length){el.innerHTML='<div style="font-size:12px;color:var(--muted);text-align:center;padding:16px 0">Sin ventanas configuradas</div>';return;}
   el.innerHTML=_editMaintWindows.map((w,i)=>`

@@ -174,7 +174,7 @@ function peerRequest(peerUrl, endpoint, opts = {}) {
     const lib = url.protocol === 'https:' ? https : http;
     const body = opts.body ? JSON.stringify(opts.body) : null;
     const req = lib.request({
-      hostname: url.hostname,
+      hostname: url.hostname.replace(/^\[|\]$/g, ''),
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname + url.search,
       method: opts.method || 'GET',

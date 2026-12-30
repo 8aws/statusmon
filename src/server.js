@@ -72,8 +72,9 @@ const netPeers = require('./network/peers');
 const netSelf = require('./network/self');
 const netHeartbeat = require('./network/heartbeat');
 const hb = require('./heartbeats');
+const maintenance = require('./maintenance');
 const netVerify = require('./network/verify');
-const { clientIp, socketIp } = require('./network/address');
+const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
 let push = null;
 try { push = require('./push'); } catch(e) { console.warn('Push module unavailable:', e.message); }
@@ -85,6 +86,7 @@ const SITES_FILE = path.join(DATA_DIR, 'sites.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const METRICS_FILE = path.join(DATA_DIR, 'metrics.json');
 const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
+const ALERTS_FILE = path.join(DATA_DIR, 'alerts.json');
 // BACKUPS_DIR defaults INSIDE /data for backwards compat, but should point to a
 // SEPARATE host volume so a loss/corruption of /data doesn't take backups with it.
 // Override with BACKUPS_DIR env (e.g. a second bind-mount like /opt/statusmon/backups).
@@ -522,6 +524,9 @@ function loadSites() {
     _lastGoodSites = parsed;
     return parsed;
   } catch (e) {
+    // Fallo pasajero (permisos, demasiados archivos abiertos): ni se restaura una
+    // copia antigua ni se toca el archivo
+    if (e.code && _lastGoodSites) return _lastGoodSites;
     // Corrupt/empty after a crash. Recover from backup if possible; otherwise
     // fall back to last-good (or empty) WITHOUT overwriting the corrupt file,
     // so manual recovery stays possible. Only run recovery once to avoid spam.
@@ -629,7 +634,7 @@ function flushHistoryNow() {
 function getSSLExpiry(hostname, port) {
   return new Promise((resolve) => {
     try {
-      const socket = tls.connect({ host: hostname, port: port || 443, servername: hostname, rejectUnauthorized: false, timeout: 5000 }, () => {
+      const socket = tls.connect({ host: hostname, port: port || 443, servername: sniName(hostname), rejectUnauthorized: false, timeout: 5000 }, () => {
         try {
           const cert = socket.getPeerCertificate();
           socket.destroy();
@@ -698,11 +703,16 @@ function detectStack(headers) {
   };
 }
 
+// En una URL, IPv6 va entre corchetes; los sockets la quieren sin ellos
+const bareHost = host => host.replace(/^\[|\]$/g, '');
+// El nombre para SNI no puede ser una dirección
+const sniName = host => (net.isIP(host) ? undefined : host);
+
 // ─── TCP check ────────────────────────────────────────────────────
 function checkTcp(site) {
   return new Promise((resolve) => {
     const url = new URL(site.url); // tcp://hostname:port
-    const host = url.hostname;
+    const host = bareHost(url.hostname);
     const port = parseInt(url.port) || 80;
     const timeout = site.timeout || loadConfig().defaultTimeout || 10000;
     const start = Date.now();
@@ -727,12 +737,12 @@ function checkTcp(site) {
 function checkSslSite(site) {
   return new Promise((resolve) => {
     const url = new URL(site.url); // ssl://hostname or ssl://hostname:port
-    const host = url.hostname;
+    const host = bareHost(url.hostname);
     const port = parseInt(url.port) || 443;
     const timeout = site.timeout || loadConfig().defaultTimeout || 10000;
     const start = Date.now();
     try {
-      const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: false, timeout }, () => {
+      const socket = tls.connect({ host, port, servername: sniName(host), rejectUnauthorized: false, timeout }, () => {
         try {
           const cert = socket.getPeerCertificate();
           const responseTime = Date.now() - start;
@@ -821,7 +831,7 @@ function checkHttp(site) {
     const timeout = site.timeout || loadConfig().defaultTimeout || 10000;
     let firstUrl;
     try { firstUrl = new URL(site.url); } catch(e) { return resolve({ up: false, responseTime: 0, ttfb: null, statusCode: null, error: 'URL inválida', bodySize: null, stack: null, ssl: null, checkType: 'http', redirects: null }); }
-    const sslPromise = firstUrl.protocol === 'https:' ? getSSLExpiry(firstUrl.hostname, firstUrl.port || 443) : Promise.resolve(null);
+    const sslPromise = firstUrl.protocol === 'https:' ? getSSLExpiry(bareHost(firstUrl.hostname), firstUrl.port || 443) : Promise.resolve(null);
 
     // Follow redirects manually to capture chain
     const redirectChain = [];
@@ -836,7 +846,7 @@ function checkHttp(site) {
       const lib2 = isHttps ? https : http;
       const hopStart = Date.now();
       const req = lib2.request({
-        hostname: u.hostname, port: u.port || (isHttps ? 443 : 80),
+        hostname: bareHost(u.hostname), port: u.port || (isHttps ? 443 : 80),
         path: u.pathname + u.search || '/', method: 'GET', timeout,
         headers: { 'User-Agent': 'StatusMon/1.0', 'Accept': '*/*', 'Accept-Encoding': 'identity' },
         rejectUnauthorized: false,
@@ -1021,7 +1031,11 @@ function buildWebhookRequest(wh, site, result, type, priority = 5) {
   let payload;
   if (wh.type === 'discord')       payload = { content: msg };
   else if (wh.type === 'slack')    payload = { text: msg };
-  else if (wh.type === 'telegram') payload = { chat_id: wh.chatId, text: msg.replace(/\*\*/g, '*'), parse_mode: 'Markdown' };
+  else if (wh.type === 'telegram') {
+    // HTML escapado: con Markdown, un «_» en el nombre o la URL hacía rechazar el aviso
+    const t = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    payload = { chat_id: wh.chatId, text: `${emoji} <b>${t(site.name)}</b> ${status}\n${t(site.url)}\n${t(detail)}`, parse_mode: 'HTML' };
+  }
   else                             payload = { site: site.name, url: site.url, status: type, result };
   return {
     url: wh.type === 'telegram' ? `https://api.telegram.org/bot${wh.url}/sendMessage` : wh.url,
@@ -1037,7 +1051,7 @@ async function sendWebhook(cfg, site, result, type) {
   const u = new URL(url);
   const lib = u.protocol === 'https:' ? https : http;
   await new Promise((res, rej) => {
-    const req = lib.request({ hostname: u.hostname, port: u.port||(u.protocol==='https:'?443:80), path: u.pathname+u.search, method: 'POST', timeout: 10000, headers: { ...headers, 'Content-Length': Buffer.byteLength(body) } }, r => {
+    const req = lib.request({ hostname: bareHost(u.hostname), port: u.port||(u.protocol==='https:'?443:80), path: u.pathname+u.search, method: 'POST', timeout: 10000, headers: { ...headers, 'Content-Length': Buffer.byteLength(body) } }, r => {
       r.resume();
       if (r.statusCode >= 400) rej(new Error(`HTTP ${r.statusCode}`)); else res();
     });
@@ -1055,6 +1069,34 @@ const MAIL_PRESETS = {
   icloud:  { host: 'smtp.mail.me.com',         port: 587, secure: false },
 };
 
+const MAIL_TIMEOUTS = { connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 };
+
+// Entrega sin intermediario: al servidor MX de cada dominio destinatario
+async function sendDirect(smtp, subject, text) {
+  const name = require('os').hostname();
+  const from = smtp.from || `statusmon@${name}`;
+  const byDomain = new Map();
+  String(smtp.to).split(',').map(a => a.trim()).filter(Boolean).forEach(address => {
+    const domain = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
+    byDomain.set(domain, [...(byDomain.get(domain) || []), address]);
+  });
+  for (const [domain, to] of byDomain) {
+    const records = await dns.resolveMx(domain).catch(() => []);
+    // Sin registros MX, el correo va a la dirección del propio dominio
+    const hosts = records.length ? records.sort((a, b) => a.priority - b.priority).map(r => r.exchange) : [domain];
+    let failure;
+    for (const host of hosts.slice(0, 3)) {
+      try {
+        const transporter = nodemailer.createTransport({ host, port: 25, secure: false, name, tls: { rejectUnauthorized: false }, ...MAIL_TIMEOUTS });
+        await transporter.sendMail({ from: `StatusMon <${from}>`, to, subject, text });
+        failure = null;
+        break;
+      } catch (e) { failure = e; }
+    }
+    if (failure) throw failure;
+  }
+}
+
 async function sendEmail(cfg, site, result, type) {
   const smtp = cfg.smtp;
   if (!smtp.enabled || !smtp.to) return;
@@ -1069,63 +1111,57 @@ async function sendEmail(cfg, site, result, type) {
 
   const subject = `[StatusMon] ${site.name} — ${status}`;
   const detail  = alertDetail(result);
-  const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\nFecha: ${new Date().toLocaleString('es')}\n-- StatusMon`;
+  const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\nFecha: ${new Date().toLocaleString('es', { timeZone: maintenanceZone(cfg) })}\n-- StatusMon`;
 
   try {
     if (method === 'direct') {
-      // Modo directo: nodemailer resuelve MX y entrega sin relay
-      const from = smtp.from || `statusmon@${require('os').hostname()}`;
-      const transporter = nodemailer.createTransport({ direct: true, name: require('os').hostname() });
-      await transporter.sendMail({ from: `StatusMon <${from}>`, to: smtp.to, subject, text: body });
-
-    } else if (MAIL_PRESETS[method]) {
-      // Preset (Gmail, Outlook, Yahoo, iCloud) — STARTTLS vía nodemailer
-      const preset = MAIL_PRESETS[method];
-      const from   = smtp.from || smtp.user;
-      const transporter = nodemailer.createTransport({
-        host: preset.host, port: preset.port, secure: preset.secure,
-        auth: { user: smtp.user, pass: smtp.pass },
-      });
-      await transporter.sendMail({ from: `StatusMon <${from}>`, to: smtp.to, subject, text: body });
-
+      await sendDirect(smtp, subject, body);
     } else {
-      // Manual SMTP — raw TCP (sin deps extra, compatibilidad total)
-      if (!smtp.host) return;
-      const net = require('net');
-      const tls = require('tls');
-      await new Promise((resolve, reject) => {
-        const from = smtp.from || smtp.user;
-        const cmds = [
-          `EHLO statusmon\r\n`,
-          `AUTH LOGIN\r\n`,
-          Buffer.from(smtp.user).toString('base64') + '\r\n',
-          Buffer.from(smtp.pass).toString('base64') + '\r\n',
-          `MAIL FROM:<${from}>\r\n`,
-          `RCPT TO:<${smtp.to}>\r\n`,
-          `DATA\r\n`,
-          `From: StatusMon <${from}>\r\nTo: ${smtp.to}\r\nSubject: ${subject}\r\n\r\n${body}\r\n.\r\n`,
-          `QUIT\r\n`,
-        ];
-        let idx = 0;
-        const socket = smtp.secure
-          ? tls.connect({ host: smtp.host, port: smtp.port||465 })
-          : net.connect({ host: smtp.host, port: smtp.port||587 });
-        socket.on('data', d => {
-          const r = d.toString();
-          if (/^[23]/.test(r.trim().split('\n').pop())) {
-            if (idx < cmds.length) socket.write(cmds[idx++]);
-            else { socket.destroy(); resolve(); }
-          } else if (/^[45]/.test(r.trim())) { socket.destroy(); reject(new Error(r.trim())); }
-        });
-        socket.on('error', reject);
-        socket.setTimeout(10000, () => { socket.destroy(); reject(new Error('SMTP timeout')); });
+      const preset = MAIL_PRESETS[method];
+      const host = preset ? preset.host : smtp.host;
+      if (!host) return;
+      const secure = preset ? preset.secure : !!smtp.secure;
+      const transporter = nodemailer.createTransport({
+        host, secure, port: preset ? preset.port : smtp.port || (secure ? 465 : 587),
+        auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined,
+        // STARTTLS en cuanto el servidor lo ofrece. Un servidor de la red local
+        // suele tener un certificado propio: ahí no se exige que sea válido.
+        tls: { rejectUnauthorized: !isPrivateHost(host) },
+        ...MAIL_TIMEOUTS,
       });
+      await transporter.sendMail({ from: `StatusMon <${smtp.from || smtp.user}>`, to: smtp.to, subject, text: body });
     }
   } catch(e) { throw new Error(`[${method}] ${e.message}`); }
 }
 
 // ─── Alert state ──────────────────────────────────────────────────
 const alertState = {}; // { siteId: { consecutive: 0, notified: false, wasDown: false } }
+// Lo ya avisado se guarda en disco: tras reiniciar no se repite el «caído» y el
+// «recuperado» llega aunque el servicio volviera con StatusMon apagado.
+const ALERT_FLAGS = ['notified', 'wasDown', 'sslWarnSent', 'sslCriticalSent'];
+const newAlertState = () => ({ consecutive: 0, notified: false, wasDown: false, sslWarnSent: false, sslCriticalSent: false });
+let _savedAlerts = null; // lo último escrito; null = aún nada en este arranque
+function loadAlertState() {
+  try {
+    const data = JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf8'));
+    Object.entries(data).forEach(([id, flags]) => {
+      alertState[id] = newAlertState();
+      ALERT_FLAGS.forEach(k => { alertState[id][k] = flags?.[k] === true; });
+    });
+  } catch (e) { if (e.code !== 'ENOENT') console.warn('[avisos] no se pudo leer alerts.json:', e.message); }
+}
+function saveAlertState(skip = new Set()) {
+  const data = {};
+  Object.entries(alertState).forEach(([id, a]) => {
+    const flags = ALERT_FLAGS.filter(k => a[k] && !(skip.has(id) && (k === 'notified' || k === 'wasDown')));
+    if (flags.length) data[id] = Object.fromEntries(flags.map(k => [k, true]));
+  });
+  const json = JSON.stringify(data);
+  if (json === _savedAlerts) return;
+  try { atomicWriteFileSync(ALERTS_FILE, json); _savedAlerts = json; }
+  catch (e) { console.warn('[avisos] no se pudo guardar alerts.json:', e.message); }
+}
+loadAlertState();
 
 // Cada canal entrega por su cuenta: si uno falla, los demás salen igual. Lo que no
 // se entrega se reintenta, y en orden, para que «recuperado» no adelante a «caído».
@@ -1172,7 +1208,7 @@ async function handleAlerts(site, result) {
   if (cfg.maintenanceMode) return;
   if (site.maintenance) return;          // mantenimiento general del sitio (indefinido)
   if (inMaintenanceWindow(site)) return; // per-site maintenance window
-  if (!alertState[site.id]) alertState[site.id] = { consecutive: 0, notified: false, wasDown: false, sslWarnSent: false, sslCriticalSent: false };
+  if (!alertState[site.id]) alertState[site.id] = newAlertState();
   const a = alertState[site.id];
   const isHb = hb.isHeartbeat(site);
   // El aviso de un heartbeat se recuerda en disco: tras reiniciar no se repite
@@ -1214,6 +1250,7 @@ async function handleAlerts(site, result) {
       a.sslWarnSent = false; a.sslCriticalSent = false;
     }
   }
+  saveAlertState();
 }
 
 // ─── Stats ────────────────────────────────────────────────────────
@@ -1495,17 +1532,9 @@ function detectAnomaly(hist) {
 }
 
 // ─── Maintenance windows helper ────────────────────────────────────
+const maintenanceZone = cfg => maintenance.zoneOr(cfg.timezone);
 function inMaintenanceWindow(site) {
-  if (!site.maintenanceWindows?.length) return false;
-  const now  = new Date();
-  const day  = now.getDay();           // 0 Sun … 6 Sat
-  const mins = now.getHours() * 60 + now.getMinutes();
-  return site.maintenanceWindows.some(w => {
-    if (!w.days?.includes(day)) return false;
-    const [sh, sm] = (w.start || '00:00').split(':').map(Number);
-    const [eh, em] = (w.end   || '00:00').split(':').map(Number);
-    return mins >= sh * 60 + sm && mins < eh * 60 + em;
-  });
+  return maintenance.isActive(site.maintenanceWindows, maintenanceZone(loadConfig()));
 }
 
 // ─── Heartbeats: estado, historial y avisos ───────────────────────
@@ -1532,48 +1561,68 @@ async function runHeartbeat(site) {
   await handleAlerts(site, result);
 }
 
-async function runChecks() {
+// Varias comprobaciones a la vez: un servicio lento no retrasa a los demás
+const MAX_PARALLEL_CHECKS = 25;
+const _checking = new Set();   // sitios con una comprobación en marcha
+let _activeChecks = 0;
+const _checkQueue = [];
+async function withCheckSlot(fn) {
+  if (_activeChecks >= MAX_PARALLEL_CHECKS) await new Promise(r => _checkQueue.push(r));
+  else _activeChecks++;
+  try { return await fn(); }
+  finally { const next = _checkQueue.shift(); if (next) next(); else _activeChecks--; }
+}
+
+// force: «comprobar todo», sin esperar a que a cada sitio le toque
+function runChecks({ force = false } = {}) {
   const cfg = loadConfig();
   const { sites } = loadSites();
   const now = Date.now();
+  const jobs = [];
   for (const site of sites) {
-    if (site.paused) continue;
+    if (site.paused || _checking.has(site.id)) continue;
     const isHb = hb.isHeartbeat(site);
     // En un heartbeat, checkInterval es cada cuánto se espera el ping, no cada
     // cuánto se mira: se evalúa cada minuto para avisar en cuanto vence el plazo.
     const siteMs = isHb ? HEARTBEAT_EVAL_MS : (site.checkInterval || cfg.checkInterval || 60) * 1000;
-    if (now - (_lastCheckedAt[site.id] || 0) < siteMs) continue;
+    if (!force && now - (_lastCheckedAt[site.id] || 0) < siteMs) continue;
     _lastCheckedAt[site.id] = now;
-    try {
-    if (isHb) { await runHeartbeat(site); continue; }
-    let result = await checkSiteResilient(site);
-    const ts = Date.now();
-    recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl, redirects: result.redirects || null });
-    markHistoryDirty();
-    const anomaly = detectAnomaly(history[site.id]);
-    status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id, paused: false, maintenance: !!site.maintenance, degraded: !!anomaly, anomaly };
-    await handleAlerts(site, result);
-    // Auto-diagnose on first down detection
-    if (!result.up && (!diagCache[site.id] || diagCache[site.id].ts < Date.now() - 300000)) {
-      if (!diagRunning.has(site.id)) {
-        diagRunning.add(site.id);
-        runDiagnostic(site.url).then(d => { diagCache[site.id] = d; }).catch(() => {}).finally(() => diagRunning.delete(site.id));
-      }
-    }
-    // Network cross-verification on down
-    const netCfg = loadConfig();
-    if (!result.up && netCfg.network?.enabled) {
-      netVerify.verifyWithNetwork(site.url).then(v => {
-        if (v.consensus) {
-          if (!diagCache[site.id]) diagCache[site.id] = {};
-          diagCache[site.id].networkVerification = v;
-        }
-      }).catch(() => {});
-    }
-    } catch (e) {
+    _checking.add(site.id);
+    const job = isHb ? runHeartbeat(site) : withCheckSlot(() => runSiteCheck(site));
+    jobs.push(job
       // Un sitio problemático nunca debe abortar el resto del ciclo de checks
-      console.error(`[runChecks] error en "${site?.name || site?.id}" (${site?.url}):`, (e && e.message) || e);
+      .catch(e => console.error(`[runChecks] error en "${site.name || site.id}" (${site.url}):`, (e && e.message) || e))
+      .finally(() => _checking.delete(site.id)));
+  }
+  return Promise.all(jobs);
+}
+
+async function runSiteCheck(site) {
+  const result = await checkSiteResilient(site);
+  // Mientras se comprobaba pudieron borrarlo o pausarlo
+  const current = loadSites().sites.find(s => s.id === site.id);
+  if (!current || current.paused) return;
+  const ts = Date.now();
+  recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl, redirects: result.redirects || null });
+  markHistoryDirty();
+  const anomaly = detectAnomaly(history[site.id]);
+  status[site.id] = { ...result, lastCheck: ts, name: current.name, url: current.url, id: site.id, paused: false, maintenance: !!current.maintenance || inMaintenanceWindow(current), degraded: !!anomaly, anomaly };
+  await handleAlerts(current, result);
+  // Auto-diagnose on first down detection
+  if (!result.up && (!diagCache[site.id] || diagCache[site.id].ts < Date.now() - 300000)) {
+    if (!diagRunning.has(site.id)) {
+      diagRunning.add(site.id);
+      runDiagnostic(current.url).then(d => { diagCache[site.id] = d; }).catch(() => {}).finally(() => diagRunning.delete(site.id));
     }
+  }
+  // Network cross-verification on down
+  if (!result.up && loadConfig().network?.enabled) {
+    netVerify.verifyWithNetwork(current.url).then(v => {
+      if (v.consensus) {
+        if (!diagCache[site.id]) diagCache[site.id] = {};
+        diagCache[site.id].networkVerification = v;
+      }
+    }).catch(() => {});
   }
   // History saved lazily via markHistoryDirty — only when changed
 }
@@ -1587,12 +1636,14 @@ app.get('/api/config', (req, res) => {
 // Lo que ve el panel: sin la contraseña del correo ni el hash de acceso
 function configForPanel(cfg) {
   const { passwordHash, ...auth } = cfg.auth || {};
-  return { ...cfg, auth, smtp: { ...cfg.smtp, pass: cfg.smtp?.pass ? PASS_PLACEHOLDER : '' } };
+  return { ...cfg, auth, smtp: { ...cfg.smtp, pass: cfg.smtp?.pass ? PASS_PLACEHOLDER : '' }, serverTimezone: maintenance.serverZone() };
 }
 app.put('/api/config', (req, res) => {
   const current = loadConfig();
   // La contraseña de acceso solo se cambia en /api/auth/password
   const updated = { ...current, ...req.body, auth: current.auth };
+  delete updated.serverTimezone; // solo informativo
+  if (updated.timezone && !maintenance.isZone(updated.timezone)) return res.status(400).json({ error: 'Zona horaria no válida' });
   // Preserve existing password if frontend sends placeholder
   if (updated.smtp?.pass === PASS_PLACEHOLDER) {
     updated.smtp.pass = current.smtp?.pass || '';
@@ -1639,7 +1690,7 @@ app.get('/api/status/public', (req, res) => {
       kind: siteKind(site), up: s.up, pending: !!s.pending, name: s.name, url: s.url, lastCheck: s.lastCheck,
       ...(hb.isHeartbeat(site) ? { type: 'heartbeat', lastPing: s.lastPing || null } : {}),
       statusCode: s.statusCode, tags: site.tags || [],
-      maintenance: !!site.maintenance,
+      maintenance: !!site.maintenance || inMaintenanceWindow(site),
       uptimePct: st?.uptime24h ?? st?.uptimePct ?? null,
       meanResponseTime: st?.mean ?? null,
       lastOutage: st?.currentOutageStreak > 0 ? s.lastCheck : null,
@@ -1648,9 +1699,21 @@ app.get('/api/status/public', (req, res) => {
     };
   });
   const cfg = loadConfig();
+  // Ocultar en la página pública también quita el dato de la respuesta
+  const { showUptime, showTtfb } = cfg.statusPage || {};
+  Object.values(pub).forEach(s => {
+    if (showUptime === false) s.uptimePct = null;
+    if (showTtfb === false) s.meanResponseTime = null;
+  });
+  // Mantenimientos en curso o en las próximas 48 h, como instantes: cada
+  // visitante los ve en su hora
+  const zone = maintenanceZone(cfg), now = Date.now();
+  const maintenances = sites.filter(s => s.public !== false && !s.paused).flatMap(s =>
+    maintenance.occurrences(s.maintenanceWindows, zone, now).map(o => ({ site: s.name, ...o }))
+  ).sort((a, b) => a.start - b.start).slice(0, 20);
   // Available tags for filter UI (sin las de sitios ocultos)
   const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
-  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags });
+  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances });
 });
 
 // Sites
@@ -1674,6 +1737,20 @@ app.post('/api/sites', (req, res) => {
   if (isHb) setHeartbeatStatus(site, hb.evaluate(site), Date.now());
   res.json({ ok: true, id, ...(isHb ? { pingToken: site.pingToken } : {}) });
 });
+// ─── Sites reorder ────────────────────────────────────────────────
+app.put('/api/sites/reorder', (req, res) => {
+  const { order } = req.body; // array of ids in new order
+  if (!Array.isArray(order)) return res.status(400).json({ error: 'order must be array' });
+  const data = loadSites();
+  const map = Object.fromEntries(data.sites.map(s => [s.id, s]));
+  const reordered = order.map(id => map[id]).filter(Boolean);
+  // Append any sites not in order array at end (safety)
+  const missing = data.sites.filter(s => !order.includes(s.id));
+  data.sites = [...reordered, ...missing];
+  saveSites(data);
+  res.json({ ok: true });
+});
+
 app.put('/api/sites/:id', (req, res) => {
   const data = loadSites();
   const idx = data.sites.findIndex(s => s.id === req.params.id);
@@ -1713,6 +1790,7 @@ app.delete('/api/sites/:id', (req, res) => {
   data.sites = data.sites.filter(s => s.id !== req.params.id);
   saveSites(data);
   delete status[req.params.id]; delete history[req.params.id]; delete alertState[req.params.id];
+  saveAlertState();
   hb.remove(req.params.id);
   saveHistory(history);
   res.json({ ok: true });
@@ -1745,6 +1823,7 @@ app.post('/api/sites/:id/maintenance', (req, res) => {
     alertState[site.id].consecutive = 0;
     alertState[site.id].notified = false;
     alertState[site.id].wasDown = false;
+    saveAlertState();
   }
   if (site.maintenance && hb.isHeartbeat(site)) hb.setNotified(site.id, false);
   res.json({ ok: true, maintenance: site.maintenance });
@@ -1812,8 +1891,8 @@ app.post('/api/check/:id', async (req, res) => {
 });
 
 // Force check all
-app.post('/api/check', async (req, res) => {
-  runChecks();
+app.post('/api/check', (req, res) => {
+  runChecks({ force: true });
   res.json({ ok: true });
 });
 
@@ -2219,19 +2298,6 @@ app.get('/api/sites/:id/favicon', async (req, res) => {
   }
 });
 
-// ─── Sites reorder ────────────────────────────────────────────────
-app.put('/api/sites/reorder', (req, res) => {
-  const { order } = req.body; // array of ids in new order
-  if (!Array.isArray(order)) return res.status(400).json({ error: 'order must be array' });
-  const data = loadSites();
-  const map = Object.fromEntries(data.sites.map(s => [s.id, s]));
-  const reordered = order.map(id => map[id]).filter(Boolean);
-  // Append any sites not in order array at end (safety)
-  const missing = data.sites.filter(s => !order.includes(s.id));
-  data.sites = [...reordered, ...missing];
-  saveSites(data);
-  res.json({ ok: true });
-});
 
 // ─── Export / Import ──────────────────────────────────────────────
 app.get('/api/export', (req, res) => {
@@ -2305,7 +2371,7 @@ app.get('/api/time', (req, res) => {
   res.json({
     server: Date.now(),
     external: _extTimeOffset != null ? Date.now() + _extTimeOffset : null,
-    tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+    tz: maintenanceZone(loadConfig()),
   });
 });
 
@@ -2459,8 +2525,8 @@ app.delete('/api/backups/:name', (req, res) => {
 // Delete ALL backups
 app.delete('/api/backups', (req, res) => {
   try {
-    if (fs.existsSync(BACKUPS_DIR)) fs.rmSync(BACKUPS_DIR, { recursive: true, force: true });
-    fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+    // La carpeta suele ser un volumen montado: se vacía, no se borra
+    backupDirs().forEach(d => fs.rmSync(path.join(BACKUPS_DIR, d), { recursive: true, force: true }));
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -2576,7 +2642,7 @@ async function runDiagnostic(url) {
       const u = new URL(url);
       const lib = u.protocol === 'https:' ? require('https') : require('http');
       const req = lib.request({
-        hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80),
+        hostname: bareHost(u.hostname), port: u.port || (u.protocol === 'https:' ? 443 : 80),
         path: u.pathname || '/', method: 'HEAD', timeout: 8000,
         rejectUnauthorized: false,
       }, res => { resolve(res.statusCode); res.resume(); });
@@ -2993,6 +3059,8 @@ app.use((err, req, res, next) => {
 // Flush history on graceful shutdown
 function shutdownFlush() {
   flushHistoryNow();
+  // Un «caído» que seguía sin entregarse no cuenta como avisado
+  saveAlertState(new Set([...deliveries.keys()].map(k => k.slice(k.indexOf(' ') + 1))));
   // Flush metrics history to disk
   if (metricsHistory.length > 0) {
     try { atomicWriteFileSync(METRICS_FILE, JSON.stringify(metricsHistory)); } catch {}

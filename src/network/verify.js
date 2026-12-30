@@ -90,7 +90,7 @@ async function checkUrlReachable(url) {
       const u = new URL(url);
       const lib = u.protocol === 'https:' ? https : http;
       const req = lib.request({
-        hostname: u.hostname,
+        hostname: u.hostname.replace(/^\[|\]$/g, ''),
         port: u.port || (u.protocol === 'https:' ? 443 : 80),
         path: u.pathname + u.search,
         method: 'HEAD',

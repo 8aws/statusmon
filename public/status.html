@@ -96,6 +96,7 @@ button.tag-pill{font-family:inherit}.tag-pill i{color:var(--kc,inherit)}
 .tag-sep{width:1px;height:16px;background:var(--border)}
 .s-tag{font-size:9px;padding:1px 6px;border-radius:4px;background:var(--faint);color:var(--muted);border:1px solid var(--border2)}
 .s-metric{text-align:center}
+body.hide-ttfb .s-metric.m-time,body.hide-uptime .s-metric.m-up{visibility:hidden}
 .s-metric .val{font-size:13px;font-weight:600;color:var(--text)}
 .s-metric .val.g{color:var(--up)}.s-metric .val.r{color:var(--down)}.s-metric .val.y{color:var(--warn)}
 .s-metric .lbl{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-top:2px}
@@ -353,6 +354,7 @@ function render(data) {
   // Overall banner
   const overall = document.getElementById('overall');
   overall.style.display = 'flex';
+  renderMaintenanceBanner(data.maintenances);
   if (data.maintenanceMode) {
     overall.className = 'overall maint';
     document.getElementById('overall-title').innerHTML = '<i class="ti ti-tool"></i> Mantenimiento en curso';
@@ -441,12 +443,12 @@ function render(data) {
         <div class="val ${isMaint ? 'y' : s.up === false ? 'r' : ''}">${isMaint ? '<i class="ti ti-tool"></i> Mantenim.' : s.up == null ? 'Pendiente' : s.up ? 'OK' : 'CAÍDO'}</div>
         <div class="lbl">${timeAgo(s.lastCheck)}</div>
       </div>
-      <div class="s-metric">
+      <div class="s-metric m-time">
         ${isHb ? `<div class="val">${s.lastPing ? timeAgo(s.lastPing) : '–'}</div>
         <div class="lbl">último ping</div>` : `<div class="val ${rtCls(s.meanResponseTime)}">${fmt(s.meanResponseTime)}</div>
         <div class="lbl">t. respuesta</div>`}
       </div>
-      <div class="s-metric">
+      <div class="s-metric m-up">
         <span class="uptime-pill ${uptimeCls(s.uptimePct)}">${fmtPct(s.uptimePct)}</span>
         <div class="lbl">uptime 24h</div>
       </div>
@@ -549,60 +551,31 @@ async function applyStatusTheme() {
       document.getElementById('theme-font-style').textContent =
         `body,h1,h2,.s-info .name{font-family:'${fontId}',var(--mono)!important}`;
     }
-    if (t.showTtfb === false) document.querySelectorAll('.s-metric:nth-child(4)').forEach(el=>el.style.display='none');
-    if (t.showUptime === false) document.querySelectorAll('.s-metric:nth-child(5)').forEach(el=>el.style.display='none');
+    // Con clases en el body valen también para las tarjetas que aún no existen
+    document.body.classList.toggle('hide-ttfb', t.showTtfb === false);
+    document.body.classList.toggle('hide-uptime', t.showUptime === false);
   } catch(e) { /* non-fatal — theme is cosmetic */ }
 }
 
 // ─── Upcoming maintenance banner ─────────────────────────────────
-async function loadMaintenanceBanner() {
-  try {
-    const r = await fetch('/api/sites');
-    if (!r.ok) return;
-    const { sites } = await r.json();
-    const now   = new Date();
-    const dayMs = 86400000;
-    const upcoming = [];
-    (sites || []).forEach(site => {
-      if (site.public === false) return;
-      (site.maintenanceWindows || []).forEach(w => {
-        (w.days || []).forEach(d => {
-          const targetDay = new Date();
-          const diff = (d - now.getDay() + 7) % 7;
-          targetDay.setDate(now.getDate() + diff);
-          const [sh, sm] = (w.start || '00:00').split(':').map(Number);
-          const [eh, em] = (w.end   || '00:00').split(':').map(Number);
-          const startMs = targetDay.setHours(sh, sm, 0, 0);
-          const endMs   = new Date(targetDay).setHours(eh, em, 0, 0);
-          const inNext48 = startMs - Date.now() < 2 * dayMs && startMs > Date.now();
-          const inProgress = Date.now() >= startMs && Date.now() < endMs;
-          if (inNext48 || inProgress) {
-            upcoming.push({ site: site.name, start: startMs, end: endMs, inProgress });
-          }
-        });
-      });
-    });
-    const banner = document.getElementById('maint-upcoming');
-    const body   = document.getElementById('maint-upcoming-body');
-    if (!upcoming.length) { banner.style.display = 'none'; return; }
-    const fmtTime = ts => new Date(ts).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'});
-    const fmtDate = ts => new Date(ts).toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'});
-    body.innerHTML = upcoming.map(u =>
-      u.inProgress
-        ? `<div><i class="ti ti-tool"></i> <strong>${esc(u.site)}</strong> — en mantenimiento ahora hasta las ${fmtTime(u.end)}</div>`
-        : `<div>📅 <strong>${esc(u.site)}</strong> — mantenimiento programado el ${fmtDate(u.start)} de ${fmtTime(u.start)} a ${fmtTime(u.end)}</div>`
-    ).join('');
-    banner.style.display = 'block';
-  } catch {}
+function renderMaintenanceBanner(upcoming) {
+  const banner = document.getElementById('maint-upcoming');
+  if (!upcoming?.length) { banner.style.display = 'none'; return; }
+  const fmtTime = ts => new Date(ts).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'});
+  const fmtDate = ts => new Date(ts).toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'});
+  document.getElementById('maint-upcoming-body').innerHTML = upcoming.map(u =>
+    u.start <= Date.now()
+      ? `<div><i class="ti ti-tool"></i> <strong>${esc(u.site)}</strong> — en mantenimiento ahora hasta las ${fmtTime(u.end)}</div>`
+      : `<div><i class="ti ti-calendar"></i> <strong>${esc(u.site)}</strong> — mantenimiento programado el ${fmtDate(u.start)} de ${fmtTime(u.start)} a ${fmtTime(u.end)}</div>`
+  ).join('');
+  banner.style.display = 'block';
 }
 
 // ─── Init ─────────────────────────────────────────────────────────
 applyStatusTheme();
 checkIfLoggedIn();
-loadMaintenanceBanner();
 loadStatus();
 setInterval(loadStatus, 60000);
-setInterval(loadMaintenanceBanner, 300000);
 
 // ── Reloj del servidor (sincroniza el offset y tictac local) ──
 let _srvOffset = 0;
