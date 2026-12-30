@@ -1027,6 +1027,37 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           </div>
           <div id="pass-result" style="font-size:10px;margin-top:5px;color:var(--muted)"></div>
         </div>
+        <div id="security-extra" style="display:none">
+          <div class="setting-row">
+            <div><div class="setting-label">Verificación en dos pasos</div><div class="setting-sub" id="tfa-status">–</div></div>
+            <button type="button" class="btn btn-sm" id="tfa-toggle" onclick="startTwoFactor()">Activar</button>
+          </div>
+          <div id="tfa-form" style="display:none;margin-top:8px">
+            <div id="tfa-pass-step">
+              <div class="field"><label for="tfa-pass">Tu contraseña</label><input type="password" id="tfa-pass" autocomplete="current-password" class="setting-input full" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmTwoFactorPassword();}"></div>
+              <button type="button" class="btn btn-sm" onclick="confirmTwoFactorPassword()">Continuar</button>
+            </div>
+            <div id="tfa-code-step" style="display:none">
+              <div class="setting-sub" style="margin-bottom:8px">En tu aplicación (Google Authenticator, Aegis, 1Password…) añade una cuenta escribiendo esta clave, o <a id="tfa-uri" href="#" style="color:var(--accent)">ábrela en este dispositivo</a>.</div>
+              <code id="tfa-secret" style="display:block;font-size:14px;letter-spacing:.08em;word-break:break-all;background:var(--faint);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;user-select:all"></code>
+              <div class="field"><label for="tfa-code">Código que te muestra</label><input type="text" id="tfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" class="setting-input full" onkeydown="if(event.key==='Enter'){event.preventDefault();enableTwoFactor();}"></div>
+              <button type="button" class="btn btn-sm" onclick="enableTwoFactor()">Activar</button>
+            </div>
+            <div id="tfa-result" style="font-size:12px;margin-top:6px;color:var(--down)"></div>
+          </div>
+          <div id="tfa-recovery" style="display:none;margin-top:8px">
+            <div class="setting-sub" style="margin-bottom:6px;color:var(--warn)">Guarda estos códigos en un sitio seguro: cada uno sirve una vez si pierdes el móvil. No se volverán a mostrar.</div>
+            <pre id="tfa-codes" style="font-size:13px;background:var(--faint);border:1px solid var(--border);border-radius:8px;padding:10px;user-select:all;columns:2"></pre>
+            <button type="button" class="btn btn-sm" onclick="navigator.clipboard?.writeText(document.getElementById('tfa-codes').textContent).then(()=>showToast('Copiados','ok'))">Copiar</button>
+          </div>
+          <div style="margin-top:12px">
+            <div class="setting-row">
+              <div class="setting-label">Sesiones abiertas</div>
+              <button type="button" class="btn btn-sm" onclick="closeOtherSessions()">Cerrar las demás</button>
+            </div>
+            <div id="sessions-list" style="font-size:12px"></div>
+          </div>
+        </div>
       </div>
 
       <div class="settings-section">
@@ -1587,8 +1618,11 @@ async function checkAuth(){
   }catch{}
 }
 
-function logout(){
+async function logout(){
+  // Que la sesión deje de valer también en el servidor
+  const t=getToken();
   localStorage.removeItem('sm_token');
+  if(t)await fetch('/api/auth/logout',{method:'POST',headers:{'Authorization':'Bearer '+t},keepalive:true}).catch(()=>{});
   location.href='/status';
 }
 
@@ -3661,8 +3695,9 @@ async function removePassword(){
 
 async function loadAuthStatus(){
   try{
-    const res=await fetch('/api/auth/status');
+    const res=await fetch('/api/auth/status',{headers:authHeaders()});
     const data=await res.json();
+    showSecurityExtra(data);
     const txt=document.getElementById('auth-status-text');
     const btnSet=document.getElementById('btn-set-pass');
     const btnRemove=document.getElementById('btn-remove-pass');
@@ -3681,6 +3716,68 @@ async function loadAuthStatus(){
     }
   }catch{}
 }
+
+// ─── Dos pasos y sesiones ──────────────────────────────────────────
+let twoFactorOn=false;
+function showSecurityExtra(data){
+  twoFactorOn=!!data.twoFactor;
+  document.getElementById('security-extra').style.display=data.authEnabled?'':'none';
+  ['tfa-form','tfa-recovery'].forEach(id=>document.getElementById(id).style.display='none');
+  document.getElementById('tfa-status').textContent=twoFactorOn?'Activada: además de la contraseña se pide un código':'Desactivada';
+  document.getElementById('tfa-toggle').textContent=twoFactorOn?'Desactivar':'Activar';
+  if(data.authEnabled)loadSessions();
+}
+function startTwoFactor(){
+  document.getElementById('tfa-form').style.display='';
+  document.getElementById('tfa-pass-step').style.display='';
+  document.getElementById('tfa-code-step').style.display='none';
+  document.getElementById('tfa-recovery').style.display='none';
+  document.getElementById('tfa-result').textContent='';
+  const pass=document.getElementById('tfa-pass');pass.value='';pass.focus();
+}
+async function securityCall(url,method,body){
+  const res=await apiFetch(url,{method,headers:authHeaders(),body:body&&JSON.stringify(body)});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok){document.getElementById('tfa-result').textContent=data.error||'No se pudo';return null;}
+  document.getElementById('tfa-result').textContent='';
+  return data;
+}
+async function confirmTwoFactorPassword(){
+  const password=document.getElementById('tfa-pass').value;
+  if(twoFactorOn){
+    if(!await securityCall('/api/auth/2fa','DELETE',{password}))return;
+    showToast('Verificación en dos pasos desactivada','ok');return loadAuthStatus();
+  }
+  const data=await securityCall('/api/auth/2fa/setup','POST',{password});
+  if(!data)return;
+  document.getElementById('tfa-secret').textContent=data.secret.match(/.{1,4}/g).join(' ');
+  document.getElementById('tfa-uri').href=data.uri;
+  document.getElementById('tfa-pass-step').style.display='none';
+  document.getElementById('tfa-code-step').style.display='';
+  const code=document.getElementById('tfa-code');code.value='';code.focus();
+}
+async function enableTwoFactor(){
+  const data=await securityCall('/api/auth/2fa/enable','POST',{code:document.getElementById('tfa-code').value});
+  if(!data)return;
+  await loadAuthStatus();
+  document.getElementById('tfa-codes').textContent=data.recoveryCodes.join('\n');
+  document.getElementById('tfa-recovery').style.display='';
+}
+function deviceName(agent){
+  const find=list=>list.find(([re])=>re.test(agent))?.[1];
+  const browser=find([[/Edg/,'Edge'],[/OPR/,'Opera'],[/Firefox|FxiOS/,'Firefox'],[/Chrome|CriOS/,'Chrome'],[/Safari/,'Safari']]);
+  const os=find([[/iPhone/,'iPhone'],[/iPad/,'iPad'],[/Android/,'Android'],[/Windows/,'Windows'],[/Mac OS/,'Mac'],[/Linux/,'Linux']]);
+  return [browser,os].filter(Boolean).join(' en ')||agent.slice(0,30)||'Desconocido';
+}
+async function loadSessions(){
+  const el=document.getElementById('sessions-list');
+  try{
+    const {sessions}=await (await apiFetch('/api/auth/sessions')).json();
+    el.innerHTML=sessions.map(s=>`<div class="setting-row"><div><div>${esc(deviceName(s.agent))}${s.current?' <span class="tag">esta</span>':''}</div><div class="setting-sub">${esc(s.ip||'')} · usada ${timeAgo(s.seen)}</div></div>${s.current?'':`<button type="button" class="btn btn-sm" onclick="closeSession('${esc(s.id)}')">Cerrar</button>`}</div>`).join('');
+  }catch{el.textContent='No se pudieron leer';}
+}
+async function closeSession(id){ await apiFetch(`/api/auth/sessions/${id}`,{method:'DELETE'}); loadSessions(); }
+async function closeOtherSessions(){ await apiFetch('/api/auth/sessions',{method:'DELETE'}); loadSessions(); showToast('Las demás sesiones se han cerrado','ok'); }
 
 // ─── Diagnostics ────────────────────────────────────────────────────
 async function runDiagnose(){

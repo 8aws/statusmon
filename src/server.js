@@ -81,6 +81,8 @@ const domains = require('./domain');
 const incidentLog = require('./incidents');
 const integrations = require('./integrations');
 const kuma = require('./kuma');
+const security = require('./security');
+const sessionStore = require('./sessions');
 const netVerify = require('./network/verify');
 const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
@@ -324,7 +326,7 @@ const PASS_PLACEHOLDER = '••••••••';
 // La clave que firma las sesiones no va en los backups: con ella y el hash de la
 // contraseña se podrían fabricar sesiones.
 const SESSION_KEY_FILE = path.join(DATA_DIR, '.sessionkey');
-const NOT_IN_BACKUPS = new Set(['.secret', '.sessionkey', '.jwtsecret']);
+const NOT_IN_BACKUPS = new Set(['.secret', '.sessionkey', '.jwtsecret', 'sessions.json']);
 // La clave anterior sí iba en los backups: se retira y todas sus sesiones caducan
 try { fs.rmSync(path.join(DATA_DIR, '.jwtsecret'), { force: true }); }
 catch (e) { console.warn('[auth] no se pudo borrar la clave antigua:', e.message); }
@@ -365,6 +367,10 @@ function countLogin(buckets) {
     loginAttempts.set(b.key, { count, until: Date.now() + LOCK_DURATION });
   });
 }
+// Un intento que no era un fallo (faltaba el código): se descuenta solo ese
+function uncountLogin(buckets) {
+  buckets.forEach(b => { const a = loginAttempts.get(b.key); if (a) a.count--; });
+}
 function forgiveLogin([client, proxy]) {
   loginAttempts.delete(client.key);
   if (proxy) loginAttempts.get(proxy.key).count--;
@@ -382,12 +388,29 @@ function requireAuth(req, res, next) {
 // La sesión va ligada a la contraseña con la que se abrió: al cambiarla, las
 // demás dejan de valer.
 const passwordMark = cfg => crypto.createHash('sha256').update(cfg.auth?.passwordHash || '').digest('hex').slice(0, 16);
-const newSession = cfg => jwt.sign({ admin: true, pw: passwordMark(cfg) }, getSessionKey(), { expiresIn: cfg.auth?.jwtExpiry || '24h' });
-function validSession(req, cfg) {
-  const token = req.headers.authorization?.replace('Bearer ', '') || req.cookies?.token;
-  if (!token) return false;
-  try { return jwt.verify(token, getSessionKey()).pw === passwordMark(cfg); } catch { return false; }
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+let _sessions = null;
+const sessions = () => _sessions || (_sessions = sessionStore.create({
+  load: () => JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')),
+  save: list => atomicWriteFileSync(SESSIONS_FILE, JSON.stringify(list)),
+}));
+function newSession(cfg, req) {
+  const expiresIn = cfg.auth?.jwtExpiry || '24h';
+  // jsonwebtoken entiende «24h», «7d»…: la caducidad se lee del propio token
+  const probe = jwt.decode(jwt.sign({}, 'x', { expiresIn }));
+  const sid = sessions().open({ ip: clientIp(req), agent: req.headers['user-agent'], ttl: (probe.exp - probe.iat) * 1000 });
+  return jwt.sign({ admin: true, pw: passwordMark(cfg), sid }, getSessionKey(), { expiresIn });
 }
+// El identificador de la sesión de esta petición, o null si no vale
+function sessionId(req, cfg) {
+  const token = req.headers.authorization?.replace('Bearer ', '') || req.cookies?.token;
+  if (!token) return null;
+  try {
+    const data = jwt.verify(token, getSessionKey());
+    return data.pw === passwordMark(cfg) && sessions().touch(data.sid, clientIp(req)) ? data.sid : null;
+  } catch { return null; }
+}
+const validSession = (req, cfg) => !!sessionId(req, cfg);
 
 // Simple cookie parser (no dep)
 app.use((req, res, next) => {
@@ -1966,7 +1989,7 @@ app.get('/api/config', (req, res) => {
 });
 // Lo que ve el panel: sin la contraseña del correo ni el hash de acceso
 function configForPanel(cfg) {
-  const { passwordHash, ...auth } = cfg.auth || {};
+  const { passwordHash, totp, ...auth } = cfg.auth || {};
   return { ...cfg, auth, smtp: { ...cfg.smtp, pass: cfg.smtp?.pass ? PASS_PLACEHOLDER : '' }, serverTimezone: maintenance.serverZone() };
 }
 app.put('/api/config', (req, res) => {
@@ -3048,7 +3071,7 @@ app.get('/api/auth/status', (req, res) => {
   if (hasPassword) {
     authenticated = validSession(req, cfg);
   }
-  res.json({ authEnabled: hasPassword, authenticated: hasPassword ? authenticated : true });
+  res.json({ authEnabled: hasPassword, authenticated: hasPassword ? authenticated : true, twoFactor: !!cfg.auth?.totp });
 });
 
 app.post('/api/auth/login', async (req, res) => {
@@ -3068,11 +3091,104 @@ app.post('/api/auth/login', async (req, res) => {
     const used = loginAttempts.get(buckets[0].key)?.count || 0;
     return res.status(401).json({ error: 'Contraseña incorrecta', attemptsLeft: Math.max(0, MAX_ATTEMPTS - used) });
   }
+  if (cfg.auth.totp) {
+    const { code } = req.body;
+    if (typeof code !== 'string' || !code.trim()) {
+      uncountLogin(buckets);
+      return res.status(401).json({ needCode: true, error: 'Escribe el código de tu aplicación' });
+    }
+    const failure = useSecondFactor(code);
+    if (failure) {
+      const used = loginAttempts.get(buckets[0].key)?.count || 0;
+      return res.status(401).json({ needCode: true, error: failure, attemptsLeft: Math.max(0, MAX_ATTEMPTS - used) });
+    }
+  }
   forgiveLogin(buckets);
-  res.json({ ok: true, token: newSession(cfg) });
+  res.json({ ok: true, token: newSession(loadConfig(), req) });
 });
 
-app.post('/api/auth/logout', (req, res) => res.json({ ok: true }));
+// Comprueba un código de la aplicación o uno de recuperación y lo gasta.
+// Devuelve el motivo si no vale.
+let _lastStep = 0;
+function useSecondFactor(code) {
+  const cfg = loadConfig(), totp = cfg.auth.totp;
+  const secret = decrypt(totp.secret);
+  const step = security.verifyCode(secret, code, _lastStep);
+  if (step) { _lastStep = step; return null; }
+  const hash = security.fingerprint(code);
+  if ((totp.recovery || []).includes(hash)) {
+    totp.recovery = totp.recovery.filter(h => h !== hash);
+    saveConfig(cfg);
+    return null;
+  }
+  // Restaurado en otra máquina: el secreto no se puede descifrar
+  return secret ? 'Código incorrecto' : 'Tras restaurar la copia en otro equipo solo valen los códigos de recuperación';
+}
+
+app.post('/api/auth/logout', (req, res) => {
+  const sid = sessionId(req, loadConfig());
+  if (sid) sessions().close(sid);
+  res.json({ ok: true });
+});
+
+// ─── Sesiones abiertas ────────────────────────────────────────────
+app.get('/api/auth/sessions', (req, res) => {
+  const current = sessionId(req, loadConfig());
+  res.json({ sessions: sessions().list().map(({ id, created, seen, ip, agent }) => ({ id, created, seen, ip, agent, current: id === current })) });
+});
+app.delete('/api/auth/sessions', (req, res) => {
+  sessions().closeAll(sessionId(req, loadConfig())); // todas menos esta
+  res.json({ ok: true });
+});
+app.delete('/api/auth/sessions/:id', (req, res) => {
+  if (!sessions().close(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  res.json({ ok: true });
+});
+
+// ─── Verificación en dos pasos ────────────────────────────────────
+// Activarla o quitarla pide la contraseña, con el mismo límite de intentos
+async function confirmPassword(req, res) {
+  const cfg = loadConfig();
+  if (!cfg.auth?.passwordHash) { res.status(400).json({ error: 'Primero pon una contraseña' }); return false; }
+  const buckets = loginBuckets(req);
+  const remaining = loginLockedFor(buckets);
+  if (remaining) { res.status(429).json({ error: `Demasiados intentos. Espera ${remaining}s.`, remaining }); return false; }
+  countLogin(buckets);
+  if (typeof req.body?.password !== 'string' || !await bcrypt.compare(req.body.password, cfg.auth.passwordHash)) {
+    res.status(403).json({ error: 'La contraseña no es correcta' });
+    return false;
+  }
+  forgiveLogin(buckets);
+  return true;
+}
+let _pendingTotp = null; // secreto a la espera del primer código
+app.post('/api/auth/2fa/setup', async (req, res) => {
+  if (!await confirmPassword(req, res)) return;
+  _pendingTotp = { secret: security.newSecret(), until: Date.now() + 10 * 60000 };
+  res.json({ secret: _pendingTotp.secret, uri: security.otpauth(_pendingTotp.secret, req.hostname || 'panel') });
+});
+app.post('/api/auth/2fa/enable', (req, res) => {
+  if (!_pendingTotp || _pendingTotp.until < Date.now()) return res.status(400).json({ error: 'Ha pasado demasiado tiempo. Empieza de nuevo.' });
+  const step = security.verifyCode(_pendingTotp.secret, req.body?.code || '');
+  if (!step) return res.status(400).json({ error: 'Ese código no coincide. Comprueba la hora del móvil y del servidor.' });
+  const cfg = loadConfig();
+  const { codes, hashes } = security.newRecoveryCodes();
+  const secret = encrypt(_pendingTotp.secret);
+  if (!secret) return res.status(500).json({ error: 'No se pudo guardar el secreto' });
+  cfg.auth = { ...cfg.auth, totp: { secret, recovery: hashes } };
+  saveConfig(cfg);
+  _pendingTotp = null;
+  _lastStep = step;
+  sessions().closeAll(sessionId(req, cfg)); // las demás entraron sin código
+  res.json({ ok: true, recoveryCodes: codes });
+});
+app.delete('/api/auth/2fa', async (req, res) => {
+  if (!await confirmPassword(req, res)) return;
+  const cfg = loadConfig();
+  delete cfg.auth.totp;
+  saveConfig(cfg);
+  res.json({ ok: true });
+});
 
 // Pública solo para crear la primera contraseña. Cambiarla exige sesión y la actual.
 app.post('/api/auth/password', async (req, res) => {
@@ -3091,13 +3207,15 @@ app.post('/api/auth/password', async (req, res) => {
   if (cfg.auth?.passwordHash !== before.auth?.passwordHash) return res.status(409).json({ error: 'La contraseña acaba de cambiar. Vuelve a entrar.' });
   cfg.auth = { ...cfg.auth, enabled: true, passwordHash: hash };
   saveConfig(cfg);
-  res.json({ ok: true, token: newSession(cfg) });
+  sessions().closeAll();
+  res.json({ ok: true, token: newSession(cfg, req) });
 });
 
 app.delete('/api/auth/password', requireAuth, (req, res) => {
   const cfg = loadConfig();
   cfg.auth = { enabled: false, passwordHash: '', jwtExpiry: '24h' };
   saveConfig(cfg);
+  sessions().closeAll();
   res.json({ ok: true });
 });
 
