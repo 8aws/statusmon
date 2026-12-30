@@ -281,6 +281,23 @@ Con un token creado en **Ajustes → Datos** (solo lectura, por la cabecera `Aut
 
 El propio apartado da los fragmentos de configuración listos para copiar.
 
+### Cosmos Cloud
+
+En **Ajustes → Datos → Cosmos**, con la dirección de tu Cosmos y una clave de API **de solo lectura**:
+
+- **Rutas como servicios:** eliges cuáles añadir. Entran ocultas en la página pública. En las que exigen acceso, la comprobación web solo llega hasta el login.
+- **Contenedores:** avisa si uno que estaba en marcha se para o deja de estar sano (tras 3 o 4 minutos, para no avisar mientras se actualiza) y cuando vuelve. Puedes excluir los que se paran a propósito. Si su servicio ya está caído, llega un solo aviso que dice además qué le pasa al contenedor.
+- Si StatusMon deja de poder leer Cosmos (clave caducada, sin conexión), también lo avisa.
+
+La clave se guarda cifrada y no sale en las exportaciones. Hace falta un Cosmos con claves de API (0.24) y usar su **nombre de dominio**, no la IP. Si StatusMon corre en el mismo servidor, evita que la consulta salga a internet:
+
+```yaml
+extra_hosts:
+  - "cosmos.tudominio.com:host-gateway"
+```
+
+Una ruta se enlaza con su contenedor si apunta a él por nombre, o si es el único que publica el puerto de destino.
+
 ---
 
 ## Red StatusVerse
@@ -398,6 +415,7 @@ Además de tus servicios y avisos, StatusMon contacta con:
 - `ipwho.is`, al arrancar y solo si no has elegido región
 - `rdap.org`, solo para los servicios en los que actives la caducidad del dominio
 - La dirección del vigilante externo, si la configuras
+- Tu Cosmos, si lo conectas
 - Otros nodos, solo si activas la red
 
 El navegador carga las tipografías y los iconos de `fonts.googleapis.com` y `cdn.jsdelivr.net`.
@@ -419,6 +437,7 @@ statusmon/
 │   ├── sessions.js        # Sesiones abiertas
 │   ├── integrations.js    # Prometheus y Home Assistant
 │   ├── kuma.js            # Importación desde Uptime Kuma
+│   ├── cosmos.js          # Rutas y contenedores de Cosmos (solo lectura)
 │   ├── domain.js          # Caducidad de dominios (RDAP)
 │   ├── push.js            # Web Push VAPID (RFC 8291, sin npm extra)
 │   ├── metrics/           # Lectura de métricas del host

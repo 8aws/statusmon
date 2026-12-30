@@ -86,6 +86,7 @@ const domains = require('./domain');
 const incidentLog = require('./incidents');
 const integrations = require('./integrations');
 const kuma = require('./kuma');
+const cosmos = require('./cosmos');
 const security = require('./security');
 const sessionStore = require('./sessions');
 const netVerify = require('./network/verify');
@@ -464,6 +465,7 @@ const DEFAULT_CONFIG = {
   updateCheck: true,       // mirar cada día si hay versión nueva y avisar una vez
   autoUpdate: false,       // instalar sola las versiones firmadas (no las mayores)
   autoUpdateHour: 4,       // a qué hora (en la zona de los avisos)
+  cosmos: { url: '', token: '', watch: false, ignore: [] }, // token: cifrado en disco
   nasRefreshInterval: 30,  // seconds between NAS stats cache refresh
   historyFlushMode: 'shutdown', // 'shutdown' | '5min' | '30min' | 'everycheck'
   peersMemoryOnly: true,        // peers.json only written on shutdown
@@ -568,6 +570,7 @@ function loadConfig() {
   if (raw.smtp && raw.smtp.pass && raw.smtp.pass !== '') {
     try { raw.smtp.pass = decrypt(raw.smtp.pass); } catch {}
   }
+  if (raw.cosmos?.token) raw.cosmos = { ...raw.cosmos, token: decrypt(raw.cosmos.token) };
   return raw;
 }
 function saveConfig(c) {
@@ -577,6 +580,7 @@ function saveConfig(c) {
   if (toSave.smtp && toSave.smtp.pass) {
     toSave.smtp = { ...toSave.smtp, pass: encrypt(toSave.smtp.pass) };
   }
+  if (toSave.cosmos?.token) toSave.cosmos = { ...toSave.cosmos, token: encrypt(toSave.cosmos.token) };
   atomicWriteFileSync(CONFIG_FILE, JSON.stringify(toSave, null, 2));
 }
 
@@ -1124,6 +1128,8 @@ const ALERT_LABELS = {
   update: ['⬆️', 'VERSIÓN NUEVA'],
   updated: ['✅', 'ACTUALIZADO'],
   update_fail: ['⚠️', 'SIN ACTUALIZAR'],
+  container_down: ['🔴', 'CONTENEDOR PARADO'], container_up: ['🟢', 'CONTENEDOR EN MARCHA'],
+  cosmos_lost: ['🟠', 'SIN VIGILAR'], cosmos_back: ['🟢', 'VIGILANDO'],
 };
 const NTFY_STYLE = {
   down:         { max: 5, tags: 'rotating_light' },
@@ -1140,6 +1146,10 @@ const NTFY_STYLE = {
   update:       { max: 3, tags: 'arrow_up' },
   updated:      { max: 3, tags: 'white_check_mark' },
   update_fail:  { max: 4, tags: 'warning' },
+  container_down: { max: 5, tags: 'rotating_light' },
+  container_up: { max: 3, tags: 'white_check_mark' },
+  cosmos_lost:  { max: 4, tags: 'warning' },
+  cosmos_back:  { max: 3, tags: 'white_check_mark' },
 };
 // Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
 // avisos menos graves nunca la superan.
@@ -1465,7 +1475,9 @@ async function handleAlerts(site, result) {
     } else if (a.consecutive >= alertAfter && !a.notified) {
       a.notified = true; a.wasDown = true; a.lastNotified = Date.now();
       if (isHb) hb.setNotified(site.id, true);
-      notify(site, result, 'down', { title: tn('🔴 {0} caído', site.name), body: tnm(result.error) || `HTTP ${result.statusCode}` });
+      const note = containerNote(site);
+      notify(site, note ? { ...result, error: null, detail: `${alertText(result)} · ${note}` } : result, 'down',
+        { title: tn('🔴 {0} caído', site.name), body: [tnm(result.error) || `HTTP ${result.statusCode}`, note].filter(Boolean).join(' · ') });
     }
   } else {
     const recovered = a.wasDown && a.notified;
@@ -2111,7 +2123,11 @@ app.get('/api/config', (req, res) => {
 // Lo que ve el panel: sin la contraseña del correo ni el hash de acceso
 function configForPanel(cfg) {
   const { passwordHash, totp, ...auth } = cfg.auth || {};
-  return { ...cfg, auth, smtp: { ...cfg.smtp, pass: cfg.smtp?.pass ? PASS_PLACEHOLDER : '' }, serverTimezone: maintenance.serverZone() };
+  return {
+    ...cfg, auth, smtp: { ...cfg.smtp, pass: cfg.smtp?.pass ? PASS_PLACEHOLDER : '' },
+    cosmos: { ...cfg.cosmos, token: cfg.cosmos?.token ? PASS_PLACEHOLDER : '' },
+    serverTimezone: maintenance.serverZone(),
+  };
 }
 app.put('/api/config', (req, res) => {
   const current = loadConfig();
@@ -2125,7 +2141,26 @@ app.put('/api/config', (req, res) => {
   if (updated.smtp?.pass === PASS_PLACEHOLDER) {
     updated.smtp.pass = current.smtp?.pass || '';
   }
+  let cosmosChanged = false;
+  if (req.body.cosmos !== undefined) {
+    const next = req.body.cosmos || {}, prev = current.cosmos || {};
+    let url = '';
+    try { if (next.url) url = cosmos.origin(String(next.url).trim()); }
+    catch { return res.status(400).json({ error: 'Dirección de Cosmos no válida' }); }
+    const kept = next.token === PASS_PLACEHOLDER;
+    // La clave guardada es de esa dirección: no se manda a otra
+    if (kept && prev.token && url !== prev.url) return res.status(400).json({ error: 'Si cambias la dirección de Cosmos, vuelve a pegar la clave' });
+    const token = kept ? prev.token || '' : String(next.token || '').trim();
+    if (token && !/^cosmos_[\x21-\x7e]+$/.test(token)) return res.status(400).json({ error: 'La clave de Cosmos empieza por cosmos_' });
+    const ignore = (Array.isArray(next.ignore) ? next.ignore : []).map(n => String(n).trim()).filter(Boolean).slice(0, 200);
+    updated.cosmos = { url, token, watch: !!next.watch, ignore };
+    cosmosChanged = url !== prev.url || token !== prev.token || !!next.watch !== !!prev.watch;
+  }
   saveConfig(updated);
+  if (cosmosChanged) {
+    resetCosmos(req.body.cosmos.url !== current.cosmos?.url);
+    checkCosmos().catch(e => console.warn('[cosmos]', e.message));
+  }
   // Reschedule if interval changed
   if (req.body.checkInterval && req.body.checkInterval !== current.checkInterval) scheduleChecks();
   if (req.body.nasRefreshInterval !== undefined && req.body.nasRefreshInterval !== current.nasRefreshInterval) scheduleNasRefresh();
@@ -2881,11 +2916,140 @@ app.get('/api/sites/:id/favicon', async (req, res) => {
 });
 
 
+// ─── Cosmos Cloud ─────────────────────────────────────────────────
+// Sus rutas se pueden añadir como servicios, y sus contenedores se vigilan
+let cosmosSeen = [];   // contenedores de la última consulta
+let cosmosError = null, cosmosFails = 0, cosmosCheckedAt = 0, cosmosBusy = false, cosmosRetryAt = 0;
+const cosmosReady = c => !!(c?.url && c?.token);
+
+function resetCosmos(forget) {
+  cosmosSeen = []; cosmosError = null; cosmosFails = 0; cosmosCheckedAt = 0; cosmosRetryAt = 0;
+  if (forget) saveState({ cosmosWatch: {}, cosmosLost: false });
+}
+
+function notifyCosmos(type, name, title, text, cfg) {
+  const site = { id: `cosmos:${name}`, name, url: cfg.cosmos.url };
+  notify(site, { up: type === 'container_up' || type === 'cosmos_back', detail: text }, type, { title, body: text });
+}
+
+// Su servicio ya lo cuenta, o está en pausa, silenciado o en mantenimiento
+const coveredContainer = (sites, name) => sites.some(s => s.cosmos?.container === name
+  && (s.paused || isMuted(s) || s.maintenance || inMaintenanceWindow(s) || status[s.id]?.up === false));
+
+async function checkCosmos() {
+  const cfg = loadConfig();
+  const c = cfg.cosmos;
+  if (!cosmosReady(c) || !c.watch || cosmosBusy || Date.now() < cosmosRetryAt) return;
+  cosmosBusy = true;
+  try {
+    let list;
+    try { list = await cosmos.containers(c.url, c.token); }
+    catch (e) {
+      cosmosSeen = []; cosmosError = e.message; cosmosFails++;
+      // Insistir con una clave rechazada o tras un límite acaba en bloqueo: se espera
+      const rejected = e.status === 401 || e.status === 403;
+      const wait = rejected || e.status === 429 ? 30 : cosmosFails >= 5 ? 5 : 0;
+      if (wait) cosmosRetryAt = Date.now() + wait * 60000 - 5000;
+      // Dejar de vigilar sin decirlo sería lo peor: se avisa una vez
+      if ((rejected || cosmosFails >= 5) && !loadState().cosmosLost) {
+        saveState({ cosmosLost: true });
+        notifyCosmos('cosmos_lost', 'Cosmos', tn('🟠 No se puede leer Cosmos'), tn('Los contenedores no se están vigilando: {0}', tnm(e.message)), cfg);
+      }
+      return;
+    }
+    cosmosSeen = list; cosmosError = null; cosmosFails = 0; cosmosCheckedAt = Date.now();
+    const state = loadState();
+    if (state.cosmosLost) notifyCosmos('cosmos_back', 'Cosmos', tn('🟢 Cosmos vuelve a responder'), tn('Los contenedores se vigilan otra vez'), cfg);
+    const { memory, events } = cosmos.evaluate(list, state.cosmosWatch, c.ignore);
+    const { sites } = loadSites();
+    for (const ev of events) {
+      if (ev.type === 'container_down') {
+        if (coveredContainer(sites, ev.name)) { memory[ev.name].quiet = true; continue; }
+        notifyCosmos(ev.type, ev.name, tn('🔴 Contenedor {0} parado', ev.name), tn('Estado: {0}', ev.status), cfg);
+      } else if (!ev.quiet) notifyCosmos(ev.type, ev.name, tn('🟢 Contenedor {0} en marcha', ev.name), tn('Estado: {0}', ev.status), cfg);
+    }
+    if (state.cosmosLost || JSON.stringify(memory) !== JSON.stringify(state.cosmosWatch || {})) saveState({ cosmosWatch: memory, cosmosLost: false });
+  } finally { cosmosBusy = false; }
+}
+
+// Para el aviso de un servicio caído: qué le pasa a su contenedor
+function containerNote(site) {
+  const found = site.cosmos?.container && cosmosSeen.find(c => c.name === site.cosmos.container);
+  return found && !cosmos.healthy(found) ? tn('Contenedor {0}: {1}', found.name, found.status || found.state) : null;
+}
+
+const urlKey = url => String(url || '').replace(/\/+$/, '').toLowerCase();
+
+// Rutas y contenedores de ahora. Sin permiso para los contenedores, solo las rutas
+async function readCosmos(c) {
+  const list = await cosmos.routes(c.url, c.token);
+  let containers = [], warning = null;
+  try { containers = await cosmos.containers(c.url, c.token); }
+  catch (e) { warning = e.message; }
+  // El propio Cosmos también merece vigilancia
+  const self = { name: 'Cosmos', url: c.url, container: null, disabled: false, login: false };
+  return { routes: [self, ...cosmos.link(list, containers)], containers, warning };
+}
+
+app.get('/api/cosmos', requireAuth, (req, res) => {
+  const c = loadConfig().cosmos;
+  const memory = loadState().cosmosWatch || {};
+  res.json({
+    configured: cosmosReady(c), watch: !!c?.watch, error: cosmosError, checkedAt: cosmosCheckedAt || null,
+    containers: cosmosSeen.length, down: Object.keys(memory).filter(name => memory[name].alerted),
+  });
+});
+
+app.post('/api/cosmos/discover', requireAuth, async (req, res) => {
+  const c = loadConfig().cosmos;
+  if (!cosmosReady(c)) return res.status(400).json({ error: 'Primero indica la dirección y la clave de Cosmos' });
+  let found;
+  try { found = await readCosmos(c); }
+  catch (e) { return res.status(502).json({ error: e.message }); }
+  const { routes, containers, warning } = found;
+  const have = new Set(loadSites().sites.map(s => urlKey(s.url)));
+  res.json({
+    routes: routes.map(r => ({ ...r, state: containers.find(x => x.name === r.container)?.state || null, added: !!r.url && have.has(urlKey(r.url)) })),
+    containers: containers.length, warning: warning && i18n.message(i18n.pick(req), warning),
+  });
+});
+
+app.post('/api/cosmos/import', requireAuth, async (req, res) => {
+  const c = loadConfig().cosmos;
+  if (!cosmosReady(c)) return res.status(400).json({ error: 'Primero indica la dirección y la clave de Cosmos' });
+  const wanted = new Set((Array.isArray(req.body?.urls) ? req.body.urls : []).map(urlKey));
+  let routes;
+  try { ({ routes } = await readCosmos(c)); } // las direcciones salen de Cosmos, no de la petición
+  catch (e) { return res.status(502).json({ error: e.message }); }
+  const data = loadSites();
+  const base = Date.now();
+  let imported = 0, linked = 0;
+  for (const r of routes) {
+    const url = r.url && normalizeUrl(r.url);
+    if (!url) continue;
+    const same = data.sites.find(s => urlKey(s.url) === urlKey(url));
+    if (same) {
+      if (r.container && !same.cosmos?.container) { same.cosmos = { container: r.container }; linked++; }
+      continue;
+    }
+    if (!wanted.has(urlKey(r.url))) continue;
+    // Ocultos en la página pública: entre las rutas suele haber paneles privados
+    data.sites.push({
+      id: `${base}${imported}`, name: r.name, url, timeout: loadConfig().defaultTimeout || 10000, tags: ['cosmos'], paused: false, public: false, webhook: null,
+      ...(r.container ? { cosmos: { container: r.container } } : {}),
+    });
+    imported++;
+  }
+  if (imported || linked) saveSites(data);
+  res.json({ ok: true, imported, linked });
+});
+
 // ─── Export / Import ──────────────────────────────────────────────
 app.get('/api/export', (req, res) => {
   const cfg  = loadConfig();
   const { auth, apiToken, ...safe } = cfg; // sin el hash de acceso ni el token
   if (safe.smtp?.pass) safe.smtp = { ...safe.smtp, pass: '' }; // strip password
+  if (safe.cosmos?.token) safe.cosmos = { ...safe.cosmos, token: '' };
   const payload = { version: APP_VERSION, exportedAt: new Date().toISOString(), sites: loadSites(), config: safe };
   res.setHeader('Content-Disposition', `attachment; filename="statusmon-backup-${Date.now()}.json"`);
   res.json(payload);
@@ -2908,6 +3072,8 @@ app.post('/api/import', (req, res) => {
       const cur = loadConfig();
       const merged = { ...cur, ...config, auth: cur.auth }; // no cambia la contraseña de acceso
       merged.apiToken = cur.apiToken;
+      // Una importación no cambia a dónde se manda la clave de Cosmos
+      merged.cosmos = cur.cosmos?.token ? cur.cosmos : { ...(config.cosmos || cur.cosmos), token: '' };
       // Preserve SMTP password if not present in import
       if (!config.smtp?.pass) merged.smtp = { ...(merged.smtp||{}), pass: cur.smtp?.pass || '' };
       saveConfig(merged);
@@ -3931,6 +4097,9 @@ app.listen(PORT, () => {
   setInterval(checkReport, 60000);
   boot.confirm(); // la versión recién instalada ha arrancado
   setTimeout(() => { try { reportUpdate(); } catch (e) { console.warn('[update]', e.message); } }, 25000);
+  const cosmosTick = () => checkCosmos().catch(e => console.warn('[cosmos]', e.message));
+  setTimeout(cosmosTick, 15000);
+  setInterval(cosmosTick, 60000);
   const versionTick = () => checkVersion().then(() => autoUpdate()).catch(e => console.warn('[version]', e.message));
   setTimeout(versionTick, 30000);
   setInterval(versionTick, 3600000);

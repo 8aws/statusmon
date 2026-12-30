@@ -1167,6 +1167,22 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       </div>
 
       <div class="settings-section">
+        <div class="settings-section-title">Cosmos</div>
+        <div class="setting-sub" style="margin-bottom:10px">Conecta tu Cosmos con una clave de API de solo lectura (se crea en la configuración de Cosmos, pestaña API) para añadir sus rutas como servicios y avisar si se para un contenedor.</div>
+        <input id="cosmos-url" class="setting-input" placeholder="https://cosmos.tudominio.com" aria-label="Dirección de Cosmos" style="width:100%;text-align:left;margin-bottom:8px" oninput="cosmosUrlChanged()">
+        <input id="cosmos-token" type="password" class="setting-input" placeholder="cosmos_…" autocomplete="new-password" aria-label="Clave de API de Cosmos" style="width:100%;text-align:left">
+        <div class="setting-row">
+          <label for="cosmos-watch"><div class="setting-label">Vigilar los contenedores</div><div class="setting-sub">Avisa si uno que estaba en marcha se para o deja de estar sano</div></label>
+          <label class="toggle"><input type="checkbox" id="cosmos-watch" onchange="saveCosmos(false)"><span class="toggle-slider"></span></label>
+        </div>
+        <input id="cosmos-ignore" class="setting-input" placeholder="Sin avisar de (nombres separados por comas)" aria-label="Contenedores sin aviso" style="width:100%;text-align:left;margin-bottom:8px" onchange="saveCosmos(false)">
+        <button type="button" class="btn btn-sm" onclick="saveCosmos(true)">Conectar y ver rutas</button>
+        <div id="cosmos-status" style="font-size:12px;margin-top:8px;color:var(--muted)"></div>
+        <div id="cosmos-routes" style="font-size:12px;margin-top:8px;line-height:1.5;max-height:240px;overflow:auto"></div>
+        <button type="button" class="btn btn-sm" id="cosmos-add" onclick="importCosmos()" style="display:none;margin-top:8px">Añadir las marcadas</button>
+      </div>
+
+      <div class="settings-section">
         <div class="settings-section-title">Prometheus y Home Assistant</div>
         <div class="setting-sub" style="margin-bottom:10px">Con un token, otras herramientas pueden leer el estado de todos tus servicios (solo leer). El enlace de pantalla lo lleva: quien lo tenga ve nombres y estados.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1732,6 +1748,7 @@ function switchTab(name){
   document.querySelectorAll('#settingsOverlay .tab-panel').forEach(p=>p.classList.remove('active'));
   document.getElementById('tab-'+name).classList.add('active');
   if(name==='sistema'||name==='datos')loadSistemaTab();
+  if(name==='datos')loadCosmosStatus();
   if(name==='red')loadRedTab();
   if(name==='status-page')loadStatusPageTab();
 }
@@ -1758,6 +1775,7 @@ async function openSettings(){
   document.getElementById('cfg-safety-flush').value=serverCfg.safetyFlushHours??24;
   document.getElementById('cfg-peers-memory').checked=serverCfg.peersMemoryOnly!==false;
   document.getElementById('cfg-update-check').checked=serverCfg.updateCheck!==false;
+  fillCosmos();
   document.getElementById('cfg-auto-update').checked=serverCfg.autoUpdate===true;
   const autoHour=document.getElementById('cfg-auto-update-hour');
   autoHour.innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
@@ -2204,6 +2222,64 @@ async function importKuma(input){
     await fetchAll();
   }catch(e){el.textContent=_t('Error: ')+e.message;}
   input.value='';
+}
+function fillCosmos(){
+  const c=serverCfg.cosmos||{};
+  document.getElementById('cosmos-url').value=c.url||'';
+  document.getElementById('cosmos-token').value=c.token||'';
+  document.getElementById('cosmos-watch').checked=c.watch===true;
+  document.getElementById('cosmos-ignore').value=(c.ignore||[]).join(', ');
+  document.getElementById('cosmos-routes').innerHTML='';
+  document.getElementById('cosmos-add').style.display='none';
+}
+// La clave guardada es de su dirección: al cambiarla hay que volver a pegarla
+function cosmosUrlChanged(){
+  const token=document.getElementById('cosmos-token');
+  if(token.value===serverCfg.cosmos?.token&&document.getElementById('cosmos-url').value.trim()!==serverCfg.cosmos?.url)token.value='';
+}
+async function loadCosmosStatus(){
+  try{
+    const d=await(await apiFetch('/api/cosmos')).json();
+    const el=document.getElementById('cosmos-status');
+    el.style.color=d.error?'var(--down)':'var(--muted)';
+    el.textContent=!d.configured||!d.watch?'':d.error?_t('No se puede leer Cosmos: {0}', _tm(d.error))
+      :!d.checkedAt?'':d.down.length?_t('Vigilando {0} contenedores · parados: {1}', d.containers, d.down.join(', ')):_t('Vigilando {0} contenedores', d.containers);
+  }catch{}
+}
+async function saveCosmos(showRoutes){
+  const url=document.getElementById('cosmos-url').value.trim(),token=document.getElementById('cosmos-token').value.trim();
+  // La casilla y la lista de excepciones se guardan solas solo si ya hay conexión
+  if(!showRoutes&&!serverCfg.cosmos?.token)return;
+  const status=document.getElementById('cosmos-status'),list=document.getElementById('cosmos-routes');
+  const fail=text=>{status.style.color='var(--down)';status.textContent=text;};
+  const cosmos={url,token,watch:document.getElementById('cosmos-watch').checked,ignore:document.getElementById('cosmos-ignore').value.split(',').map(n=>n.trim()).filter(Boolean)};
+  const saved=await apiFetch('/api/config',{method:'PUT',headers:authHeaders(),body:JSON.stringify({cosmos})});
+  if(!saved.ok)return fail((await saved.json().catch(()=>({}))).error||_t('No se pudo guardar'));
+  serverCfg.cosmos=(await(await apiFetch('/api/config')).json()).cosmos;
+  if(!showRoutes){showToast(_t('✓ Guardado'),'ok');return setTimeout(loadCosmosStatus,1500);}
+  fillCosmos();
+  if(!serverCfg.cosmos.url||!serverCfg.cosmos.token){status.textContent=_t('Cosmos desconectado');return;}
+  status.style.color='var(--muted)';status.textContent=_t('Consultando Cosmos…');
+  const res=await apiFetch('/api/cosmos/discover',{method:'POST',headers:authHeaders()});
+  const d=await res.json().catch(()=>({}));
+  if(!res.ok)return fail(d.error?_tm(d.error):_t('No se pudo consultar Cosmos'));
+  status.textContent=d.warning?_t('Sin acceso a los contenedores: {0}', d.warning):_t('{0} rutas · {1} contenedores', d.routes.length-1, d.containers);
+  const tag=(text,color)=>` <span style="font-size:10px;color:${color}">· ${esc(text)}</span>`;
+  list.innerHTML=d.routes.filter(r=>r.url).map(r=>`<label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:6px">
+    <input type="checkbox" value="${esc(r.url)}" ${r.added?'disabled':r.disabled?'':'checked'}>
+    <span><b>${esc(r.name)}</b>${r.container?tag(_t('contenedor {0}', r.container),'var(--muted)'):''}${r.added?tag(_t('ya está'),'var(--muted)'):''}${r.disabled?tag(_t('desactivada'),'var(--warn)'):''}${r.state&&r.state!=='running'?tag(_t('contenedor parado'),'var(--down)'):''}${r.login?tag(_t('con acceso: solo se comprueba hasta el login'),'var(--warn)'):''}<br><span style="color:var(--muted)">${esc(r.url)}</span></span></label>`).join('');
+  document.getElementById('cosmos-add').style.display=d.routes.some(r=>r.url)?'':'none';
+  loadCosmosStatus();
+}
+async function importCosmos(){
+  const urls=[...document.querySelectorAll('#cosmos-routes input:checked')].map(i=>i.value);
+  const res=await apiFetch('/api/cosmos/import',{method:'POST',headers:authHeaders(),body:JSON.stringify({urls})});
+  const d=await res.json().catch(()=>({}));
+  if(!res.ok)return showToast(d.error||_t('No se pudo importar'),'error',5000);
+  document.getElementById('cosmos-routes').innerHTML='';
+  document.getElementById('cosmos-add').style.display='none';
+  document.getElementById('cosmos-status').textContent=_t('✓ {0} añadidos, ocultos en la página pública', d.imported);
+  await fetchAll();
 }
 function showApiToken(){
   const t=serverCfg.apiToken;

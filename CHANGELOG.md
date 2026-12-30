@@ -17,6 +17,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Aviso de imagen atrasada**: el panel indica si el contenedor, al recrearse, volvería a una versión anterior.
 - **Instalación automática** (desactivada de serie), a la hora elegida: solo versiones firmadas de la misma versión mayor.
 - **Volver a la versión anterior** desde el panel; y sola, si la nueva no llega a arrancar.
+- **Cosmos Cloud**: sus rutas se añaden como servicios, y avisa si un contenedor se para o deja de estar sano. Con una clave de API de solo lectura.
 - **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
 
 ### Changed
