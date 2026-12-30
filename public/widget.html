@@ -78,6 +78,8 @@ const fmt = ms => ms == null ? '–' : ms < 1000 ? ms + ' ms' : (ms/1000).toFixe
 const fmtPct = v => v == null ? '–' : v.toFixed(1) + '%';
 const timeAgo = ts => { const s = Math.round((Date.now()-ts)/1000); if(s<60)return`${s}s`;if(s<3600)return`${Math.round(s/60)}min`;return`${Math.round(s/3600)}h`; };
 
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 async function load() {
   try {
     const url = '/api/status/public' + (tag ? `?tag=${encodeURIComponent(tag)}` : '');
@@ -101,7 +103,7 @@ async function load() {
       .map(s => `<div class="service">
         <div class="service-left">
           <div class="s-dot ${s.up==null?'unknown':s.up?'up':'down'}"></div>
-          <div class="s-name">${s.name}</div>
+          <div class="s-name">${esc(s.name)}</div>
         </div>
         <div class="s-right">
           <span class="s-status ${s.up==null?'':s.up?'up':'down'}">${s.up==null?'Pendiente':s.up?'OK':'CAÍDO'}</span>

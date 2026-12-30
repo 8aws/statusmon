@@ -947,6 +947,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           </div>
         </div>
         <div id="password-form" style="display:none;margin-top:10px">
+          <div class="field" id="pass-current-field" style="display:none"><label for="pass-current">Contraseña actual</label><input type="password" id="pass-current" autocomplete="current-password" class="setting-input full" onkeydown="if(event.key==='Enter'){event.preventDefault();savePassword();}"></div>
           <div class="field"><label for="pass-new">Nueva contraseña</label><input type="password" id="pass-new" placeholder="Mínimo 6 caracteres" class="setting-input full" onkeydown="if(event.key==='Enter'){event.preventDefault();savePassword();}"></div>
           <div class="field"><label for="pass-confirm">Confirmar</label><input type="password" id="pass-confirm" placeholder="Repite" class="setting-input full" onkeydown="if(event.key==='Enter'){event.preventDefault();savePassword();}"></div>
           <div style="display:flex;gap:6px;margin-top:8px">
@@ -1986,7 +1987,7 @@ function renderTagChips(){
   container.querySelectorAll('.tag-chip').forEach(c=>c.remove());
   pendingTags.forEach((t,i)=>{
     const chip=document.createElement('div');chip.className='tag-chip';
-    chip.innerHTML=`${t}<button onclick="removeTag(${i})">×</button>`;
+    chip.innerHTML=`${esc(t)}<button onclick="removeTag(${i})">×</button>`;
     container.insertBefore(chip,field);
   });
 }
@@ -2494,7 +2495,7 @@ function renderList(){
     filtered=sortSites(filtered);
     const hasHeader=tag&&allTags.length;
     const collapsed=hasHeader&&collapsedTags.has(tag);
-    if(hasHeader)html+=`<div class="group-header${collapsed?' collapsed':''}" data-tag="${(tag||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" onclick="toggleGroupEl(this)"><span class="grp-chev"><i class="ti ti-chevron-down"></i></span>${tag}<span class="group-count">${filtered.length}</span></div>`;
+    if(hasHeader)html+=`<div class="group-header${collapsed?' collapsed':''}" data-tag="${(tag||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" onclick="toggleGroupEl(this)"><span class="grp-chev"><i class="ti ti-chevron-down"></i></span>${esc(tag)}<span class="group-count">${filtered.length}</span></div>`;
     html+=`<div class="group-body${collapsed?' collapsed':''}">`+filtered.map(site=>renderSiteRow(site)).join('')+`</div>`;
   });
   if(!html&&(filterQuery||kindFilter!=='all'))html='<div class="empty"><h3>Sin resultados</h3><p>Prueba con otro término o cambia el filtro de tipo.</p></div>';
@@ -2578,13 +2579,13 @@ function renderSiteRow(site){
   const ssl=st?.lastSsl??s?.ssl??null;
   const stack=st?.lastStack??s?.stack??null;
   const clues=[...new Map((stack?.clues||[]).map(c=>[String(c).toLowerCase(),c])).values()].slice(0,2);
-  const tags=clues.map(c=>`<span class="tag">${c}</span>`).join('');
-  const siteTags=(site.tags||[]).map(t=>`<span class="tag tag-user">${t}</span>`).join('');
+  const tags=clues.map(c=>`<span class="tag">${esc(c)}</span>`).join('');
+  const siteTags=(site.tags||[]).map(t=>`<span class="tag tag-user">${esc(t)}</span>`).join('');
   const pausedTag=isPaused?'<span class="tag paused-tag"><i class="ti ti-player-pause"></i> Pausado</span>':'';
   const isMaint=site.maintenance||s?.maintenance;
   const maintTag=isMaint?'<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)"><i class="ti ti-tool"></i> Mantenimiento</span>':'';
   const protoWarn=s?.protocolWarning;
-  const protoTag=protoWarn?`<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)" title="${protoWarn.replace(/"/g,'&quot;')}"><i class="ti ti-alert-triangle"></i> Protocolo</span>`:'';
+  const protoTag=protoWarn?`<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)" title="${esc(protoWarn)}"><i class="ti ti-alert-triangle"></i> Protocolo</span>`:'';
   const privateTag=isPrivate?'<span class="tag" style="border-color:rgba(122,125,158,.4);color:var(--muted)"><i class="ti ti-lock"></i> Oculto</span>':'';
   // Trend
   const trend=st?.trend||'stable';
@@ -2604,11 +2605,11 @@ function renderSiteRow(site){
       <div class="name-row">
         ${kindIcon(site)}
         ${isHb?'':`<img class="fav-img" src="/api/sites/${site.id}/favicon" loading="lazy" onerror="this.style.display='none'" alt="">`}
-        <span class="name">${site.name}</span>
+        <span class="name">${esc(site.name)}</span>
         ${healthHtml}
         ${isHb?'':`<span class="trend-arrow ${trend}" title="Tendencia: ${trendTitle}">${trendArrow}</span>`}
       </div>
-      <div class="url">${isHb?hbSummary(site,s):site.url}</div>
+      <div class="url">${isHb?hbSummary(site,s):esc(site.url)}</div>
       <div class="tags">${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
@@ -2719,7 +2720,7 @@ document.getElementById('e-wh-url').addEventListener('input',toggleEditWhFields)
 function renderEditTags(){
   const container=document.getElementById('editTagsInput');
   const field=document.getElementById('editTagField');
-  const chips=_editTags.map((t,i)=>`<span class="tag-chip">${t}<button type="button" onclick="removeEditTag(${i})">×</button></span>`).join('');
+  const chips=_editTags.map((t,i)=>`<span class="tag-chip">${esc(t)}<button type="button" onclick="removeEditTag(${i})">×</button></span>`).join('');
   container.innerHTML=chips+`<input id="editTagField" placeholder="${_editTags.length?'':'producción, web...'}" style="border:none;background:none;outline:none;font-family:var(--mono);font-size:12px;color:var(--text);flex:1;min-width:80px">`;
   document.getElementById('editTagField').addEventListener('keydown',e=>{
     if((e.key==='Enter'||e.key===',')&&e.target.value.trim()){e.preventDefault();_editTags.push(e.target.value.trim());e.target.value='';renderEditTags();}
@@ -2740,9 +2741,9 @@ function renderMaintWindows(){
           <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${DAYS_ES.map((d,di)=>`<button type="button" class="btn-sm${(w.days||[]).includes(di)?' active':''}" onclick="toggleMaintDay(${i},${di})" style="min-width:36px;padding:3px 6px;font-size:12px">${d}</button>`).join('')}</div>
           <div style="display:flex;align-items:center;gap:8px">
             <label style="font-size:10px;color:var(--muted)">De</label>
-            <input type="time" value="${w.start||'00:00'}" onchange="_editMaintWindows[${i}].start=this.value" style="background:var(--s1);border:1px solid var(--border2);border-radius:5px;padding:3px 6px;color:var(--text);font-size:12px">
+            <input type="time" value="${esc(w.start||'00:00')}" onchange="_editMaintWindows[${i}].start=this.value" style="background:var(--s1);border:1px solid var(--border2);border-radius:5px;padding:3px 6px;color:var(--text);font-size:12px">
             <label style="font-size:10px;color:var(--muted)">a</label>
-            <input type="time" value="${w.end||'00:00'}" onchange="_editMaintWindows[${i}].end=this.value" style="background:var(--s1);border:1px solid var(--border2);border-radius:5px;padding:3px 6px;color:var(--text);font-size:12px">
+            <input type="time" value="${esc(w.end||'00:00')}" onchange="_editMaintWindows[${i}].end=this.value" style="background:var(--s1);border:1px solid var(--border2);border-radius:5px;padding:3px 6px;color:var(--text);font-size:12px">
           </div>
         </div>
         <button class="icon-btn del" onclick="removeMaintWindow(${i})" title="Eliminar" style="flex-shrink:0;margin-top:2px"><i class="ti ti-x"></i></button>
@@ -2889,29 +2890,29 @@ function renderDetail(){
     <div class="ir" style="flex-direction:column;align-items:flex-start;gap:3px">
       <div class="ik">Cadena de redirecciones (${redirects.length} saltos)</div>
       ${redirects.map((r,i)=>`<div style="font-size:10px;font-family:var(--mono);color:${i===redirects.length-1?'var(--up)':'var(--muted)'};padding-left:8px;word-break:break-all">
-        ${i===redirects.length-1?'✓':'→'} <span style="color:${r.status<300?'var(--up)':r.status<400?'var(--warn)':'var(--down)'}">${r.status}</span> ${r.url} <span style="color:var(--muted)">${r.ms}ms</span>
+        ${i===redirects.length-1?'✓':'→'} <span style="color:${r.status<300?'var(--up)':r.status<400?'var(--warn)':'var(--down)'}">${r.status}</span> ${esc(r.url)} <span style="color:var(--muted)">${r.ms}ms</span>
       </div>`).join('')}
     </div>`:'';
   document.getElementById('d-row2').innerHTML=`
     <div class="ic"><h3>Stack detectado</h3>
-      <div class="ir"><div class="ik">Software</div><div class="iv">${stack?.clues?.join(' · ')||'–'}</div></div>
-      <div class="ir"><div class="ik">Server header</div><div class="iv">${stack?.server||'–'}</div></div>
-      <div class="ir"><div class="ik">X-Powered-By</div><div class="iv">${stack?.poweredBy||'–'}</div></div>
-      <div class="ir"><div class="ik">Content-Type</div><div class="iv">${stack?.contentType||'–'}</div></div>
-      <div class="ir"><div class="ik">Compresión</div><div class="iv">${stack?.encoding||'ninguna'}</div></div>
-      <div class="ir"><div class="ik">Cache-Control</div><div class="iv">${stack?.cacheInfo?.join(', ')||stack?.cacheControl||'–'}</div></div>
-      <div class="ir"><div class="ik">X-Cache</div><div class="iv">${stack?.xCache||stack?.xCacheStatus||'–'}</div></div>
-      ${stack?.cfRay?`<div class="ir"><div class="ik">CF-Ray</div><div class="iv" style="font-family:var(--mono);font-size:10px">${stack.cfRay}</div></div>`:''}
+      <div class="ir"><div class="ik">Software</div><div class="iv">${esc(stack?.clues?.join(' · ')||'–')}</div></div>
+      <div class="ir"><div class="ik">Server header</div><div class="iv">${esc(stack?.server||'–')}</div></div>
+      <div class="ir"><div class="ik">X-Powered-By</div><div class="iv">${esc(stack?.poweredBy||'–')}</div></div>
+      <div class="ir"><div class="ik">Content-Type</div><div class="iv">${esc(stack?.contentType||'–')}</div></div>
+      <div class="ir"><div class="ik">Compresión</div><div class="iv">${esc(stack?.encoding||'ninguna')}</div></div>
+      <div class="ir"><div class="ik">Cache-Control</div><div class="iv">${esc(stack?.cacheInfo?.join(', ')||stack?.cacheControl||'–')}</div></div>
+      <div class="ir"><div class="ik">X-Cache</div><div class="iv">${esc(stack?.xCache||stack?.xCacheStatus||'–')}</div></div>
+      ${stack?.cfRay?`<div class="ir"><div class="ik">CF-Ray</div><div class="iv" style="font-family:var(--mono);font-size:10px">${esc(stack.cfRay)}</div></div>`:''}
       ${stack?.age!=null?`<div class="ir"><div class="ik">Age (caché CDN)</div><div class="iv">${stack.age}s</div></div>`:''}
-      ${stack?.via?`<div class="ir"><div class="ik">Via</div><div class="iv" style="font-size:10px">${stack.via}</div></div>`:''}
+      ${stack?.via?`<div class="ir"><div class="ik">Via</div><div class="iv" style="font-size:10px">${esc(stack.via)}</div></div>`:''}
       ${redirectHtml}
     </div>
     <div class="ic">
       <h3>Seguridad &amp; SSL <span style="font-size:10px;font-family:var(--mono);font-weight:400">${stack?.securityScore??0}/5</span></h3>
       ${ssl?`
       <div class="ir"><div class="ik">Válido hasta</div><div class="iv ${ssl.daysLeft<7?'r':ssl.daysLeft<30?'y':'g'}">${new Date(ssl.expiry).toLocaleDateString('es')} (${ssl.daysLeft}d)</div></div>
-      <div class="ir"><div class="ik">Emisor</div><div class="iv">${ssl.issuer||'–'}</div></div>
-      <div class="ir"><div class="ik">CN</div><div class="iv">${ssl.subject||'–'}</div></div>`
+      <div class="ir"><div class="ik">Emisor</div><div class="iv">${esc(ssl.issuer||'–')}</div></div>
+      <div class="ir"><div class="ik">CN</div><div class="iv">${esc(ssl.subject||'–')}</div></div>`
       :`<div class="ir"><div class="ik">SSL</div><div class="iv" style="color:var(--muted)">HTTP o no disponible</div></div>`}
       <div class="ir"><div class="ik">Cabeceras seguridad</div><div class="iv"><div class="sec-grid">${secBadges}</div></div></div>
       ${securityAdviceHtml(stack)}
@@ -3257,9 +3258,9 @@ async function runNetworkVerify(url){
   try{
     const res=await apiFetch(`/api/network/verify/${currentId}`,{method:'POST',headers:authHeaders(),body:JSON.stringify({url})});
     const d=await res.json();
-    if(d.error){el.innerHTML=`<div style="font-size:10px;color:var(--muted)">${d.error}</div>`;return;}
+    if(d.error){el.innerHTML=`<div style="font-size:10px;color:var(--muted)">${esc(d.error)}</div>`;return;}
     if(d.reason==='private_url'){el.style.display='none';return;} // la red no llega a direcciones internas
-    if(!d.consensus){el.innerHTML=`<div style="font-size:10px;color:var(--muted)">Sin confirmación externa: ${NET_REASON[d.reason]||d.reason}</div>`;return;}
+    if(!d.consensus){el.innerHTML=`<div style="font-size:10px;color:var(--muted)">Sin confirmación externa: ${esc(NET_REASON[d.reason]||d.reason)}</div>`;return;}
     const col=d.consensus==='up'?'var(--up)':'var(--down)';
     el.innerHTML=`<div style="font-size:10px;color:var(--muted);margin-bottom:4px">VERIFICACIÓN EXTERNA</div>
       <div style="font-size:13px;font-weight:700;color:${col}">
@@ -3282,17 +3283,16 @@ async function savePassword(){
   const el=document.getElementById('pass-result');
   if(p.length<6){el.textContent='Mínimo 6 caracteres';el.style.color='var(--down)';return;}
   if(p!==c){el.textContent='Las contraseñas no coinciden';el.style.color='var(--down)';return;}
-  const res=await apiFetch('/api/auth/password',{method:'POST',headers:authHeaders(),body:JSON.stringify({password:p})});
+  const cur=document.getElementById('pass-current');
+  const res=await apiFetch('/api/auth/password',{method:'POST',headers:authHeaders(),body:JSON.stringify({password:p,currentPassword:cur.value})});
   const data=await res.json();
   if(data.ok){
-    el.textContent='✓ Contraseña guardada';el.style.color='var(--up)';
+    // Las sesiones abiertas con la contraseña anterior dejan de valer: se usa la nueva
+    localStorage.setItem('sm_token',data.token);cur.value='';
+    el.textContent='✓ Contraseña guardada. Las demás sesiones se han cerrado.';el.style.color='var(--up)';
     document.getElementById('pass-new').value='';document.getElementById('pass-confirm').value='';
     document.getElementById('password-form').style.display='none';
     loadAuthStatus();
-    // Re-login with new password to get fresh token
-    const lr=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});
-    const ld=await lr.json();
-    if(ld.token)localStorage.setItem('sm_token',ld.token);
   } else {
     el.textContent='Error: '+(data.error||'desconocido');el.style.color='var(--down)';
   }
@@ -3313,6 +3313,7 @@ async function loadAuthStatus(){
     const btnSet=document.getElementById('btn-set-pass');
     const btnRemove=document.getElementById('btn-remove-pass');
     const logoutBtn=document.getElementById('logoutBtn');
+    document.getElementById('pass-current-field').style.display=data.authEnabled?'':'none';
     if(data.authEnabled){
       if(txt)txt.textContent='Protegido con contraseña';
       if(btnSet)btnSet.textContent='Cambiar';
@@ -3352,11 +3353,11 @@ function renderDiagnostic(d){
   html+='<div>';
   html+='<div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:5px">DNS</div>';
   if(d.dns?.error){
-    html+=`<div style="color:var(--down)">${d.dns.error}</div>`;
+    html+=`<div style="color:var(--down)">${esc(d.dns.error)}</div>`;
   } else if(d.dns){
     html+=`<div>Resuelto en <strong>${d.dns.resolveMs}ms</strong></div>`;
-    html+=`<div style="color:var(--muted);margin-top:2px">${(d.dns.addresses||[]).join(', ')||'–'}</div>`;
-    if(d.dns.nameservers?.length) html+=`<div style="color:var(--muted);font-size:10px;margin-top:2px">NS: ${d.dns.nameservers.slice(0,2).join(', ')}</div>`;
+    html+=`<div style="color:var(--muted);margin-top:2px">${esc((d.dns.addresses||[]).join(', ')||'–')}</div>`;
+    if(d.dns.nameservers?.length) html+=`<div style="color:var(--muted);font-size:10px;margin-top:2px">NS: ${esc(d.dns.nameservers.slice(0,2).join(', '))}</div>`;
   }
   html+='</div>';
 
@@ -3364,7 +3365,7 @@ function renderDiagnostic(d){
   html+='<div>';
   html+='<div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:5px">Ping HTTP</div>';
   if(d.ping?.error){
-    html+=`<div style="color:var(--down)">${d.ping.error}</div>`;
+    html+=`<div style="color:var(--down)">${esc(d.ping.error)}</div>`;
   } else if(d.ping){
     const col=d.ping.reachable?'var(--up)':'var(--down)';
     html+=`<div style="color:${col}">${d.ping.reachable?'Alcanzable':'No alcanzable'}</div>`;
@@ -3379,12 +3380,12 @@ function renderDiagnostic(d){
     html+='<div style="margin-top:10px">';
     html+='<div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:5px">Traceroute</div>';
     if(d.trace.error){
-      html+=`<div style="color:var(--muted)">${d.trace.error}</div>`;
+      html+=`<div style="color:var(--muted)">${esc(d.trace.error)}</div>`;
     } else if(d.trace.hops?.length){
       html+='<div style="font-family:var(--mono);font-size:10px">';
       d.trace.hops.slice(0,10).forEach(h=>{
         const col=h.ms<50?'var(--up)':h.ms<150?'var(--text)':'var(--warn)';
-        html+=`<div style="display:flex;gap:8px;padding:2px 0;border-bottom:1px solid var(--faint)"><span style="color:var(--muted);min-width:20px">${h.hop}</span><span style="flex:1">${h.ip}</span><span style="color:${col}">${h.ms}ms</span></div>`;
+        html+=`<div style="display:flex;gap:8px;padding:2px 0;border-bottom:1px solid var(--faint)"><span style="color:var(--muted);min-width:20px">${h.hop}</span><span style="flex:1">${esc(h.ip)}</span><span style="color:${col}">${h.ms}ms</span></div>`;
       });
       html+='</div>';
     }

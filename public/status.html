@@ -285,6 +285,8 @@ const timeAgo = ts => {
 const uptimeCls = v => v == null ? '' : v >= 99 ? 'great' : v >= 95 ? 'warn' : 'bad';
 const rtCls = ms => ms == null ? '' : ms < 300 ? 'g' : ms < 1500 ? '' : ms < 3000 ? 'y' : 'r';
 
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 // ─── Auth check ───────────────────────────────────────────────────
 async function checkIfLoggedIn() {
   const t = localStorage.getItem('sm_token');
@@ -373,8 +375,8 @@ function render(data) {
       <div class="incident-card">
         <div class="inc-dot"></div>
         <div>
-          <div class="inc-name">${s.name}</div>
-          <div class="inc-since">${s.type === 'heartbeat' ? 'Tarea programada' : s.url} · Detectado ${timeAgo(s.lastCheck)}</div>
+          <div class="inc-name">${esc(s.name)}</div>
+          <div class="inc-since">${s.type === 'heartbeat' ? 'Tarea programada' : esc(s.url)} · Detectado ${timeAgo(s.lastCheck)}</div>
         </div>
       </div>`).join('');
   } else {
@@ -395,7 +397,7 @@ function render(data) {
     tagBar.style.display = 'flex';
     const allLink = `<a class="tag-pill all${!activeTag?' active':''}" href="/status">${kindBtns ? 'Todas las etiquetas' : 'Todos'}</a>`;
     const tagLinks = data.allTags.map(t =>
-      `<a class="tag-pill${activeTag===t?' active':''}" href="/status/${encodeURIComponent(t)}">${t}</a>`
+      `<a class="tag-pill${activeTag===t?' active':''}" href="/status/${encodeURIComponent(t)}">${esc(t)}</a>`
     ).join('');
     tagBar.innerHTML = `<span class="tag-bar-label">Filtrar:</span>${kindBtns}${kindBtns ? '<span class="tag-sep"></span>' : ''}${allLink}${tagLinks}`;
   }
@@ -427,12 +429,12 @@ function render(data) {
     const isHb = s.type === 'heartbeat';
     const cls = isMaint || s.up == null ? 'unknown' : s.up ? 'up' : 'down';
     const dotCls = cls;
-    const tags = (s.tags || []).map(t => `<span class="s-tag">${t}</span>`).join('');
+    const tags = (s.tags || []).map(t => `<span class="s-tag">${esc(t)}</span>`).join('');
     return `<div class="service-card ${cls}">
       <div class="s-dot ${dotCls}"></div>
       <div class="s-info">
-        <div class="name"><span class="kind-ico kind-${s.kind || 'web'}" title="${(KINDS[s.kind] || KINDS.web).label}" role="img" aria-label="${(KINDS[s.kind] || KINDS.web).label}"><i class="ti ${(KINDS[s.kind] || KINDS.web).icon}"></i></span><span>${s.name}</span></div>
-        <div class="url">${isHb ? 'Tarea programada' : s.url}</div>
+        <div class="name"><span class="kind-ico kind-${s.kind || 'web'}" title="${(KINDS[s.kind] || KINDS.web).label}" role="img" aria-label="${(KINDS[s.kind] || KINDS.web).label}"><i class="ti ${(KINDS[s.kind] || KINDS.web).icon}"></i></span><span>${esc(s.name)}</span></div>
+        <div class="url">${isHb ? 'Tarea programada' : esc(s.url)}</div>
         ${tags ? `<div class="tags">${tags}</div>` : ''}
       </div>
       <div class="s-metric">
@@ -587,8 +589,8 @@ async function loadMaintenanceBanner() {
     const fmtDate = ts => new Date(ts).toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'});
     body.innerHTML = upcoming.map(u =>
       u.inProgress
-        ? `<div><i class="ti ti-tool"></i> <strong>${u.site}</strong> — en mantenimiento ahora hasta las ${fmtTime(u.end)}</div>`
-        : `<div>📅 <strong>${u.site}</strong> — mantenimiento programado el ${fmtDate(u.start)} de ${fmtTime(u.start)} a ${fmtTime(u.end)}</div>`
+        ? `<div><i class="ti ti-tool"></i> <strong>${esc(u.site)}</strong> — en mantenimiento ahora hasta las ${fmtTime(u.end)}</div>`
+        : `<div>📅 <strong>${esc(u.site)}</strong> — mantenimiento programado el ${fmtDate(u.start)} de ${fmtTime(u.start)} a ${fmtTime(u.end)}</div>`
     ).join('');
     banner.style.display = 'block';
   } catch {}

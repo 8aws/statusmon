@@ -93,7 +93,13 @@ h2{font-family:var(--sans);font-size:17px;font-weight:700;color:#fff;margin-bott
 </div>
 
 <script>
-const redirect = new URLSearchParams(location.search).get('redirect') || '/';
+// Solo a una página de este mismo sitio: el valor viene en la URL
+const redirect = (() => {
+  try {
+    const u = new URL(new URLSearchParams(location.search).get('redirect') || '/', location.origin);
+    return u.origin === location.origin ? u.pathname + u.search + u.hash : '/';
+  } catch { return '/'; }
+})();
 
 async function init() {
   const res = await fetch('/api/auth/status');

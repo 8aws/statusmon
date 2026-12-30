@@ -47,4 +47,15 @@ function publicLookup(host, opts, cb) {
   });
 }
 
-module.exports = { isPrivateHost, isPrivateUrl, cleanUrl, publicLookup };
+// IP de quien conecta. X-Forwarded-For lo puede escribir cualquiera: solo se mira
+// si la conexión llega de un proxy (dirección privada), y solo su última entrada,
+// que es la que añade ese proxy.
+const socketIp = req => String(req.socket?.remoteAddress || 'unknown').replace(/^::ffff:/i, '');
+function clientIp(req) {
+  const peer = socketIp(req);
+  if (!isPrivateIp(peer)) return peer;
+  const last = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+  return net.isIP(last) ? last : peer;
+}
+
+module.exports = { clientIp, socketIp, isPrivateHost, isPrivateUrl, cleanUrl, publicLookup };

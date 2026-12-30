@@ -166,10 +166,10 @@ function _deliverOne(sub, body) {
 }
 
 // ─── Public API ───────────────────────────────────────────────────
-async function notifyAll(payload) {
-  if (!_vapidKeys) return;
-  const subs = _loadSubs();
-  if (!subs.length) return;
+// Devuelve las suscripciones a las que merece la pena reintentar: las que fallaron
+// por la red o por el servidor de envío, no las que rechazaron el mensaje.
+async function notifyAll(payload, subs = _loadSubs()) {
+  if (!_vapidKeys || !subs.length) return [];
   const results = await Promise.all(subs.map(async sub => {
     try {
       const body = _encrypt(sub, payload);
@@ -185,6 +185,7 @@ async function notifyAll(payload) {
   if (ok > 0)      console.log(`Push: ${ok}/${subs.length} entregadas`);
   if (expired > 0) console.log(`Push: ${expired} suscripción(es) expirada(s) eliminadas automáticamente`);
   if (failed > 0)  console.warn(`Push: ${failed} fallo(s) de entrega (endpoint accesible pero rechazó)`);
+  return subs.filter((_, i) => !results[i].ok && (!results[i].status || results[i].status === 429 || results[i].status >= 500));
 }
 
 function getSubscriptionCount() { return _loadSubs().length; }

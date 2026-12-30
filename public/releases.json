@@ -1,6 +1,21 @@
 {
   "releases": [
     {
+      "version": "5.9.1",
+      "date": "2026-12-30",
+      "title": "Seguridad y avisos que siempre llegan",
+      "description": "Actualización de seguridad recomendada para todos. Además, uptime exacto, avisos con reintento y comprobaciones que no se quedan colgadas.",
+      "highlights": [
+        "Correcciones de seguridad importantes en el acceso al panel",
+        "Avisos con reintento si el correo o el webhook fallan",
+        "Uptime calculado con todas las comprobaciones",
+        "El diagnóstico ya no congela la aplicación"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.9.1/statusmon-v5.9.1.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.9.1"
+    },
+    {
       "version": "5.9.0",
       "date": "2026-12-30",
       "title": "La red funciona, tipos de servicio y menos datos en público",

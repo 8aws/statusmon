@@ -5,6 +5,32 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
+## [5.9.1] — 2026-12-30
+
+⚠️ **Actualización de seguridad: instálala cuanto antes**, sobre todo si se puede entrar en tu StatusMon desde internet. Afecta a todas las versiones anteriores. Después de actualizar tendrás que iniciar sesión una vez.
+
+### Security
+- **Acceso al panel** — cambiar la contraseña exige tener la sesión abierta y escribir la actual, y al hacerlo se cierran las demás sesiones. Si sospechas que alguien ha podido entrar, cambia la contraseña.
+- **Límite de intentos de acceso** más estricto, también detrás de un proxy inverso.
+- El panel y las páginas públicas tratan como texto todo lo que llega de las webs vigiladas y de los datos importados.
+- Tras iniciar sesión solo se vuelve a páginas del propio StatusMon.
+- Descargar y borrar backups se limita a los de la lista.
+- La API de configuración y la exportación ya no incluyen datos de la contraseña de acceso, y la importación no puede cambiarla.
+- El panel antiguo (`/index.html`) lleva ahora al actual.
+
+### Fixed
+- **Avisos que se perdían** — correo, webhook y push se envían por separado: si uno falla, los demás salen igual. Lo que no se entrega se reintenta durante unos 45 minutos, en orden e indicando hace cuánto ocurrió.
+- **Uptime exacto** — se guardan todas las comprobaciones. Antes se omitían las parecidas a la anterior y el porcentaje salía más bajo de lo real. El historial ya guardado no se puede corregir: el dato se ajusta según entran registros nuevos.
+- «Tiempo caído estimado» usa la duración real de cada caída.
+- **Servicios que se quedaban en «OK»** — una redirección mal formada o una respuesta que no terminaba nunca dejaban la comprobación a medias, sin avisar. Ahora cuentan como caída.
+- **El diagnóstico congelaba la aplicación** hasta 20 segundos cada vez que caía un servicio.
+- **Backup automático** — con intervalos de 25 días o más se disparaba sin parar, y con cualquiera volvía a empezar la cuenta en cada reinicio. Ahora depende de la fecha del último.
+- La rotación de backups conserva los más recientes; antes podía borrar el que acababa de hacer.
+- La página pública respondía muy despacio si había una contraseña de correo guardada.
+- Actualizar desde el panel ya no pierde las últimas comprobaciones, y avisa si la versión nueva necesita actualizar la imagen de Docker.
+
+---
+
 ## [5.9.0] — 2026-12-30
 
 A partir de la v6.0, StatusMon se llamará **StatusVerse**. Es el mismo proyecto: el nombre nuevo ya aparece junto al actual, y esta versión sabe actualizarse a los ZIP `statusverse-…`.

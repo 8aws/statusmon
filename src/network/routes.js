@@ -9,21 +9,22 @@ const { getAllPeers, getActivePeers, getPublicPeerList } = require('./peers');
 const { receiveHello, getReach } = require('./heartbeat');
 const { checkUrlReachable, verifyWithNetwork } = require('./verify');
 const { selfInfo, selfUrl, version } = require('./self');
+const { clientIp } = require('./address');
 
 // ─── Simple in-memory rate limiter for peer endpoints ────────────
 // Keyed by IP: { count, resetAt }
 const PEER_RATE_WINDOW = 60 * 1000; // 1 min
 
 function rateLimit(max) {
-  const hits = {};
+  const hits = new Map();
   return (req, res, next) => {
-    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+    const ip = clientIp(req);
     const now = Date.now();
-    if (!hits[ip] || hits[ip].resetAt < now) {
-      Object.keys(hits).forEach(k => { if (hits[k].resetAt < now) delete hits[k]; });
-      hits[ip] = { count: 0, resetAt: now + PEER_RATE_WINDOW };
+    if (!hits.has(ip) || hits.get(ip).resetAt < now) {
+      hits.forEach((h, k) => { if (h.resetAt < now) hits.delete(k); });
+      hits.set(ip, { count: 0, resetAt: now + PEER_RATE_WINDOW });
     }
-    if (++hits[ip].count > max) return res.status(429).json({ error: 'Too many requests' });
+    if (++hits.get(ip).count > max) return res.status(429).json({ error: 'Too many requests' });
     next();
   };
 }

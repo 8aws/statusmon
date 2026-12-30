@@ -5,7 +5,7 @@ const net = require('net');
 const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execSync, execFile } = require('child_process');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
@@ -64,7 +64,7 @@ function buildZipBuffer(entries) {
 // ──────────────────────────────────────────────────────────────────
 const nodemailer = require('nodemailer');
 
-const APP_VERSION = '5.9.0';
+const APP_VERSION = '5.9.1';
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const netCrypto = require('./network/crypto');
@@ -73,6 +73,7 @@ const netSelf = require('./network/self');
 const netHeartbeat = require('./network/heartbeat');
 const hb = require('./heartbeats');
 const netVerify = require('./network/verify');
+const { clientIp, socketIp } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
 let push = null;
 try { push = require('./push'); } catch(e) { console.warn('Push module unavailable:', e.message); }
@@ -124,10 +125,7 @@ function atomicWriteFileSync(file, data) {
 function recoverFromBackup(basename) {
   try {
     if (!fs.existsSync(BACKUPS_DIR)) return null;
-    const dirs = fs.readdirSync(BACKUPS_DIR)
-      .filter(d => { try { return fs.statSync(path.join(BACKUPS_DIR, d)).isDirectory(); } catch { return false; } })
-      .sort().reverse();   // newest first (timestamped names sort lexicographically)
-    for (const d of dirs) {
+    for (const d of backupDirs()) {
       const f = path.join(BACKUPS_DIR, d, basename);
       try {
         const raw = fs.readFileSync(f, 'utf8');
@@ -265,6 +263,7 @@ function initNetwork() {
 // ─── Encryption (AES-256-GCM) ─────────────────────────────────────
 const SECRET_FILE = path.join(DATA_DIR, '.secret');
 
+let _encKey = null; // scrypt es lento a propósito y la clave no cambia: se deriva una vez
 function getEncryptionKey() {
   if (!fs.existsSync(SECRET_FILE)) {
     // Nuevo formato: "secret:salt" — ambos aleatorios
@@ -274,7 +273,8 @@ function getEncryptionKey() {
   }
   const raw = fs.readFileSync(SECRET_FILE, 'utf8').trim();
   const [secret, salt] = raw.includes(':') ? raw.split(':') : [raw, 'statusmon-salt'];
-  return crypto.scryptSync(secret, salt, 32);
+  if (_encKey?.raw !== raw) _encKey = { raw, key: crypto.scryptSync(secret, salt, 32) };
+  return _encKey.key;
 }
 
 function encrypt(text) {
@@ -315,48 +315,54 @@ function getJwtSecret() {
   return fs.readFileSync(JWT_SECRET_FILE, 'utf8').trim();
 }
 
-// Brute force protection
-const loginAttempts = {}; // { ip: { count, lockedUntil } }
+// Límite de intentos de acceso: por cliente y, detrás de un proxy, también por
+// conexión, para que cambiar de IP aparente no dé intentos ilimitados.
+const loginAttempts = new Map(); // clave → { count, until }
 const MAX_ATTEMPTS = 5;
+const MAX_ATTEMPTS_PROXY = 50;
 const LOCK_DURATION = 15 * 60 * 1000; // 15 min
 
-function checkBruteForce(ip) {
+function loginBuckets(req) {
+  const ip = clientIp(req), peer = socketIp(req);
+  return [{ key: ip, max: MAX_ATTEMPTS }, ...(peer === ip ? [] : [{ key: `proxy ${peer}`, max: MAX_ATTEMPTS_PROXY }])];
+}
+// Segundos que faltan para poder intentarlo, o 0
+function loginLockedFor(buckets) {
   const now = Date.now();
-  if (!loginAttempts[ip]) loginAttempts[ip] = { count: 0, lockedUntil: 0 };
-  const a = loginAttempts[ip];
-  if (a.lockedUntil > now) {
-    return { locked: true, remaining: Math.ceil((a.lockedUntil - now) / 1000) };
-  }
-  if (a.lockedUntil && a.lockedUntil < now) {
-    a.count = 0; a.lockedUntil = 0;
-  }
-  return { locked: false, count: a.count };
+  loginAttempts.forEach((a, k) => { if (a.until < now) loginAttempts.delete(k); });
+  return Math.max(0, ...buckets.map(b => {
+    const a = loginAttempts.get(b.key);
+    return a && a.count >= b.max ? Math.ceil((a.until - now) / 1000) : 0;
+  }));
 }
-
-function recordFailedAttempt(ip) {
-  if (!loginAttempts[ip]) loginAttempts[ip] = { count: 0, lockedUntil: 0 };
-  loginAttempts[ip].count++;
-  if (loginAttempts[ip].count >= MAX_ATTEMPTS) {
-    loginAttempts[ip].lockedUntil = Date.now() + LOCK_DURATION;
-  }
+// Se cuenta antes de comprobar la contraseña: así no cuelan peticiones en paralelo
+function countLogin(buckets) {
+  buckets.forEach(b => {
+    const count = (loginAttempts.get(b.key)?.count || 0) + 1;
+    loginAttempts.set(b.key, { count, until: Date.now() + LOCK_DURATION });
+  });
 }
-
-function resetAttempts(ip) {
-  delete loginAttempts[ip];
+function forgiveLogin([client, proxy]) {
+  loginAttempts.delete(client.key);
+  if (proxy) loginAttempts.get(proxy.key).count--;
 }
 
 // Auth middleware — skips if auth not configured
 function requireAuth(req, res, next) {
   const cfg = loadConfig();
   if (!cfg.auth?.enabled || !cfg.auth?.passwordHash) return next();
+  if (!validSession(req, cfg)) return res.status(401).json({ error: 'Unauthorized' });
+  next();
+}
+
+// La sesión va ligada a la contraseña con la que se abrió: al cambiarla, las
+// demás dejan de valer.
+const passwordMark = cfg => crypto.createHash('sha256').update(cfg.auth?.passwordHash || '').digest('hex').slice(0, 16);
+const newSession = cfg => jwt.sign({ admin: true, pw: passwordMark(cfg) }, getJwtSecret(), { expiresIn: cfg.auth?.jwtExpiry || '24h' });
+function validSession(req, cfg) {
   const token = req.headers.authorization?.replace('Bearer ', '') || req.cookies?.token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized' });
-  try {
-    jwt.verify(token, getJwtSecret());
-    next();
-  } catch {
-    res.status(401).json({ error: 'Invalid or expired token' });
-  }
+  if (!token) return false;
+  try { return jwt.verify(token, getJwtSecret()).pw === passwordMark(cfg); } catch { return false; }
 }
 
 // Simple cookie parser (no dep)
@@ -542,16 +548,21 @@ function loadHistory() {
 // ─── Smart history writes ─────────────────────────────────────────
 let _historyDirty = false;
 let _historyFlushTimer = null;
-const _lastEntryKey = {}; // { siteId: { up, responseTime } }
 
-function shouldRecordEntry(siteId, entry) {
-  const last = _lastEntryKey[siteId];
-  if (!last) return true;                          // first entry always
-  if (entry.up !== last.up) return true;           // state change always
-  if (!entry.up) return true;                      // down state always
-  if (!last.responseTime || !entry.responseTime) return true;
-  const change = Math.abs(entry.responseTime - last.responseTime) / last.responseTime;
-  return change > 0.10;                            // >10% variation
+// Se guarda cada comprobación: omitir las parecidas a la anterior falseaba el uptime.
+// Las cabeceras, el certificado y las redirecciones ocupan mucho y solo se usa lo
+// último, así que se quitan de los registros anteriores.
+function recordEntry(siteId, entry) {
+  const h = history[siteId] || (history[siteId] = []);
+  const drop = (field, has) => {
+    for (let i = h.length - 1; i >= 0; i--) if (has(h[i])) { delete h[i][field]; return; }
+  };
+  if (entry.up && entry.stack) drop('stack', e => e.up && e.stack);
+  if (entry.ssl) drop('ssl', e => e.ssl);
+  if (entry.redirects) drop('redirects', e => e.redirects);
+  h.push(entry);
+  const maxH = loadConfig().maxHistory || 500;
+  if (h.length > maxH) history[siteId] = h.slice(-maxH);
 }
 
 function saveHistory(h) { atomicWriteFileSync(HISTORY_FILE, JSON.stringify(h)); }
@@ -798,9 +809,10 @@ function checkHttp(site) {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           redirectChain.push({ url, status: res.statusCode, ms: Date.now() - hopStart });
           res.resume();
-          let next = res.headers.location;
-          if (!next.startsWith('http')) next = new URL(next, url).href;
-          doHop(next, depth + 1).then(ok).catch(fail);
+          let next;
+          try { next = new URL(res.headers.location, url); } catch { return fail(new Error('Redirección inválida')); }
+          if (!/^https?:$/.test(next.protocol)) return fail(new Error(`Redirección a ${next.protocol} no admitida`));
+          doHop(next.href, depth + 1).then(ok).catch(fail);
         } else {
           ok({ res, url, hopStart });
         }
@@ -812,15 +824,18 @@ function checkHttp(site) {
 
     try {
       const { res, url: finalUrl, hopStart } = await doHop(site.url, 0);
-      let bodyLen = 0, bodyText = '';
+      let bodyLen = 0, bodyText = '', complete = true;
       if (needsBody) {
-        await new Promise(done => {
+        complete = await new Promise(done => {
+          // Un cuerpo que no termina nunca no puede dejar la comprobación a medias
+          const limit = setTimeout(() => { done(false); res.destroy(); }, timeout);
+          res.on('close', () => { clearTimeout(limit); done(false); });
           res.on('data', chunk => {
             bodyLen += chunk.length;
             if (bodyText.length < 200000) bodyText += chunk.toString('utf8', 0, Math.min(chunk.length, 200000 - bodyText.length));
           });
-          res.on('end', done);
-          res.on('error', done);
+          res.on('end', () => done(true));
+          res.on('error', () => done(false));
         });
       } else {
         // Uptime check: el status code de las cabeceras basta — no descargamos
@@ -832,7 +847,7 @@ function checkHttp(site) {
       let up = httpOk, error = null;
       if (up && needsBody) {
         const found = bodyText.includes(site.contentCheck.text);
-        if (!found) { up = false; error = `Contenido no encontrado: "${site.contentCheck.text.slice(0, 60)}"`; }
+        if (!found) { up = false; error = complete ? `Contenido no encontrado: "${site.contentCheck.text.slice(0, 60)}"` : 'La respuesta no llegó completa'; }
       }
       if (redirectChain.length > 0) redirectChain.push({ url: finalUrl, status: res.statusCode, ms: Date.now() - hopStart });
       const stack = detectStack(res.headers);
@@ -853,6 +868,16 @@ function checkHttp(site) {
 // ─── Dispatcher ───────────────────────────────────────────────────
 function checkSite(site) {
   if (hb.isHeartbeat(site)) return Promise.resolve(hb.evaluate(site));
+  // Límite de seguridad: pase lo que pase, una comprobación acaba. Si no, el
+  // servicio se quedaría para siempre con su último estado.
+  const limit = (site.timeout || loadConfig().defaultTimeout || 10000) * 3 + 15000;
+  let timer;
+  const giveUp = new Promise(ok => {
+    timer = setTimeout(() => ok({ up: false, responseTime: limit, ttfb: null, statusCode: null, error: 'Timeout', bodySize: null, stack: null, ssl: null, checkType: siteKind(site).replace('web', 'http') }), limit);
+  });
+  return Promise.race([runCheck(site), giveUp]).finally(() => clearTimeout(timer));
+}
+function runCheck(site) {
   try {
     const proto = new URL(site.url).protocol;
     if (proto === 'tcp:')       return checkTcp(site);
@@ -898,6 +923,10 @@ function siteKind(site) {
 }
 
 function alertDetail(result) {
+  const late = result.delayedMin ? ` (ocurrió hace ${result.delayedMin} min)` : '';
+  return alertText(result) + late;
+}
+function alertText(result) {
   if (result.error) return `Error: ${result.error}`;
   if (result.checkType === 'heartbeat') return result.message ? `Ping recibido: ${result.message}` : 'Ping recibido';
   return result.statusCode ? `HTTP ${result.statusCode} · ${result.responseTime}ms` : `${result.responseTime}ms`;
@@ -968,20 +997,18 @@ function buildWebhookRequest(wh, site, result, type, priority = 5) {
 async function sendWebhook(cfg, site, result, type) {
   const wh = resolveWebhook(cfg, site);
   if (!wh) return;
-  try {
-    const { url, body, headers } = buildWebhookRequest(wh, site, result, type, alertPriority(cfg, site));
-    const u = new URL(url);
-    const lib = u.protocol === 'https:' ? https : http;
-    await new Promise((res, rej) => {
-      const req = lib.request({ hostname: u.hostname, port: u.port||(u.protocol==='https:'?443:80), path: u.pathname+u.search, method: 'POST', timeout: 10000, headers: { ...headers, 'Content-Length': Buffer.byteLength(body) } }, r => {
-        r.resume();
-        if (r.statusCode >= 400) rej(new Error(`HTTP ${r.statusCode}`)); else res();
-      });
-      req.on('timeout', () => req.destroy(new Error('timeout')));
-      req.on('error', rej);
-      req.write(body); req.end();
+  const { url, body, headers } = buildWebhookRequest(wh, site, result, type, alertPriority(cfg, site));
+  const u = new URL(url);
+  const lib = u.protocol === 'https:' ? https : http;
+  await new Promise((res, rej) => {
+    const req = lib.request({ hostname: u.hostname, port: u.port||(u.protocol==='https:'?443:80), path: u.pathname+u.search, method: 'POST', timeout: 10000, headers: { ...headers, 'Content-Length': Buffer.byteLength(body) } }, r => {
+      r.resume();
+      if (r.statusCode >= 400) rej(new Error(`HTTP ${r.statusCode}`)); else res();
     });
-  } catch(e) { console.warn(`Webhook error [${wh.type}] ${site.name}:`, e.message); }
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', rej);
+    req.write(body); req.end();
+  });
 }
 
 // Presets SMTP para proveedores conocidos
@@ -1005,7 +1032,7 @@ async function sendEmail(cfg, site, result, type) {
   else                             status = type.toUpperCase();
 
   const subject = `[StatusMon] ${site.name} — ${status}`;
-  const detail  = result.error || result.checkType === 'heartbeat' ? alertDetail(result) : result.statusCode ? `HTTP ${result.statusCode} · Tiempo: ${result.responseTime}ms` : `Tiempo: ${result.responseTime}ms`;
+  const detail  = alertDetail(result);
   const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\nFecha: ${new Date().toLocaleString('es')}\n-- StatusMon`;
 
   try {
@@ -1058,11 +1085,50 @@ async function sendEmail(cfg, site, result, type) {
         socket.setTimeout(10000, () => { socket.destroy(); reject(new Error('SMTP timeout')); });
       });
     }
-  } catch(e) { console.warn(`Mail error [${method}]:`, e.message); throw e; }
+  } catch(e) { throw new Error(`[${method}] ${e.message}`); }
 }
 
 // ─── Alert state ──────────────────────────────────────────────────
 const alertState = {}; // { siteId: { consecutive: 0, notified: false, wasDown: false } }
+
+// Cada canal entrega por su cuenta: si uno falla, los demás salen igual. Lo que no
+// se entrega se reintenta, y en orden, para que «recuperado» no adelante a «caído».
+const RETRY_DELAYS = [30, 120, 600, 1800].map(s => s * 1000);
+const MAX_ALERT_AGE = 2 * 3600 * 1000;
+const deliveries = new Map(); // canal y sitio → última entrega en cola
+function deliver(channel, site, send) {
+  const key = `${channel} ${site.id}`, born = Date.now();
+  const attempt = async (n = 0) => {
+    const age = Date.now() - born;
+    try {
+      if (age > MAX_ALERT_AGE) throw new Error('demasiado antiguo');
+      return await send(age >= 60000 ? Math.round(age / 60000) : 0);
+    } catch (e) {
+      const wait = age > MAX_ALERT_AGE ? undefined : RETRY_DELAYS[n];
+      console.warn(`[avisos] ${channel} de "${site.name}": ${e.message}. ${wait ? `Se reintenta en ${wait / 1000} s` : 'No se reintenta más'}`);
+      if (!wait) return;
+      await new Promise(r => setTimeout(r, wait));
+      return attempt(n + 1);
+    }
+  };
+  const job = (deliveries.get(key) || Promise.resolve()).then(() => attempt());
+  deliveries.set(key, job);
+  job.then(() => { if (deliveries.get(key) === job) deliveries.delete(key); });
+}
+function notify(site, result, type, pushMessage) {
+  const withDelay = delayedMin => (delayedMin ? { ...result, delayedMin } : result);
+  // La configuración se lee al enviar: un reintento usa ya la corregida
+  if (resolveWebhook(loadConfig(), site)) deliver('webhook', site, late => sendWebhook(loadConfig(), site, withDelay(late), type));
+  if (loadConfig().smtp.enabled) deliver('correo', site, late => sendEmail(loadConfig(), site, withDelay(late), type));
+  if (push && pushMessage) {
+    let pending; // solo se repite a los dispositivos que faltan
+    deliver('push', site, async late => {
+      const body = late ? `${pushMessage.body} (hace ${late} min)` : pushMessage.body;
+      pending = await push.notifyAll({ ...pushMessage, body, url: '/admin' }, pending);
+      if (pending.length) throw new Error(`${pending.length} dispositivo(s) sin entregar`);
+    });
+  }
+}
 
 async function handleAlerts(site, result) {
   if (result.up === null) return;        // heartbeat pendiente: ni caído ni recuperado
@@ -1077,26 +1143,20 @@ async function handleAlerts(site, result) {
   // y el «recuperado» llega aunque la caída fuera anterior al arranque.
   if (isHb && hb.wasNotified(site.id)) { a.notified = true; a.wasDown = true; }
   const alertAfter = isHb ? 1 : (cfg.alertAfterChecks || 2); // el margen ya filtra retrasos
-  const webhookEnabled = !!resolveWebhook(cfg, site);
-  const smtpEnabled    = cfg.smtp.enabled;
 
   if (!result.up) {
     a.consecutive++;
     if (a.consecutive >= alertAfter && !a.notified) {
       a.notified = true; a.wasDown = true;
       if (isHb) hb.setNotified(site.id, true);
-      if (webhookEnabled) await sendWebhook(cfg, site, result, 'down');
-      if (smtpEnabled)    await sendEmail(cfg, site, result, 'down');
-      if (push) push.notifyAll({ title: `🔴 ${site.name} caído`, body: result.error || `HTTP ${result.statusCode}`, url: '/admin' }).catch(()=>{});
+      notify(site, result, 'down', { title: `🔴 ${site.name} caído`, body: result.error || `HTTP ${result.statusCode}` });
     }
   } else {
     const recovered = a.wasDown && a.notified;
     a.consecutive = 0; a.notified = false; a.wasDown = false;
     if (isHb) hb.setNotified(site.id, false);
     if (recovered) {
-      if (webhookEnabled) await sendWebhook(cfg, site, result, 'up');
-      if (smtpEnabled)    await sendEmail(cfg, site, result, 'up');
-      if (push) push.notifyAll({ title: `🟢 ${site.name} recuperado`, body: isHb ? alertDetail(result) : `Respuesta: ${result.responseTime}ms`, url: '/admin' }).catch(()=>{});
+      notify(site, result, 'up', { title: `🟢 ${site.name} recuperado`, body: isHb ? alertDetail(result) : `Respuesta: ${result.responseTime}ms` });
     }
   }
 
@@ -1108,13 +1168,11 @@ async function handleAlerts(site, result) {
     if (ssl.daysLeft <= critDays && !a.sslCriticalSent) {
       a.sslCriticalSent = true; a.sslWarnSent = true;
       const sslResult = { ...result, error: `SSL expira en ${ssl.daysLeft} día(s) — CRÍTICO` };
-      if (webhookEnabled) await sendWebhook(cfg, site, sslResult, 'ssl_critical');
-      if (smtpEnabled)    await sendEmail(cfg, site, sslResult, 'ssl_critical');
+      notify(site, sslResult, 'ssl_critical');
     } else if (ssl.daysLeft <= warnDays && !a.sslWarnSent) {
       a.sslWarnSent = true;
       const sslResult = { ...result, error: `SSL expira en ${ssl.daysLeft} días` };
-      if (webhookEnabled) await sendWebhook(cfg, site, sslResult, 'ssl_warn');
-      if (smtpEnabled)    await sendEmail(cfg, site, sslResult, 'ssl_warn');
+      notify(site, sslResult, 'ssl_warn');
     } else if (ssl.daysLeft > warnDays) {
       // Reset alert flags when cert is renewed
       a.sslWarnSent = false; a.sslCriticalSent = false;
@@ -1138,10 +1196,12 @@ function computeStats(entries) {
   const prevAvg = prevT.length?prevT.reduce((a,b)=>a+b,0)/prevT.length:null;
   let trend='stable';
   if(recentAvg&&prevAvg){const d=recentAvg-prevAvg;if(d>prevAvg*.1)trend='degrading';else if(d<-prevAvg*.1)trend='improving';}
-  let outageCount=0,longestOutage=0,tempStreak=0,currentStreak=0,totalDownChecks=0;
-  for(const e of entries){if(!e.up){tempStreak++;totalDownChecks++;if(tempStreak>longestOutage)longestOutage=tempStreak;}else{if(tempStreak>0)outageCount++;tempStreak=0;}}
+  let outageCount=0,longestOutage=0,tempStreak=0,currentStreak=0;
+  for(const e of entries){if(!e.up){tempStreak++;if(tempStreak>longestOutage)longestOutage=tempStreak;}else{if(tempStreak>0)outageCount++;tempStreak=0;}}
   if(tempStreak>0)outageCount++;
   for(let i=entries.length-1;i>=0;i--){if(!entries[i].up)currentStreak++;else break;}
+  let downMs=0; // cada caída dura hasta el registro siguiente
+  for(let i=0;i<entries.length-1;i++)if(!entries[i].up)downMs+=entries[i+1].ts-entries[i].ts;
   const spanMs=entries.length>1?entries[entries.length-1].ts-entries[0].ts:0;
   const mtbf=outageCount>0?Math.round(spanMs/outageCount/60000):null;
   const now=Date.now();
@@ -1164,11 +1224,23 @@ function computeStats(entries) {
     fastest:times[0]||null,slowest:times[times.length-1]||null,
     trend,recentAvg:recentAvg?Math.round(recentAvg):null,prevAvg:prevAvg?Math.round(prevAvg):null,
     currentOutageStreak:currentStreak,longestOutageStreak:longestOutage,
-    outageCount,mtbf,totalDowntime:Math.round(totalDownChecks*loadConfig().checkInterval/60),
+    outageCount,mtbf,totalDowntime:Math.round(downMs/60000),
     codeDist,errorTypes,avgSize,
     lastStack:lastGood?.stack||null,lastSsl,
     firstCheck:entries[0].ts,lastCheck:entries[entries.length-1].ts,
   };
+}
+
+// Para la página pública: recalcular 7 días de cada servicio en cada visita es caro
+const _statsCache = new WeakMap(); // historial → { len, at, stats }
+function publicStats(id) {
+  const h = history[id];
+  if (!h) return null;
+  const c = _statsCache.get(h);
+  if (c && c.len === h.length && Date.now() - c.at < 30000) return c.stats;
+  const stats = computeStats(h);
+  _statsCache.set(h, { len: h.length, at: Date.now(), stats });
+  return stats;
 }
 
 // ─── NAS stats ────────────────────────────────────────────────────
@@ -1318,13 +1390,16 @@ function scheduleAutoBackup() {
   const cfg = loadConfig();
   const days = cfg.autoBackupInterval || 0;
   if (days <= 0) return;
-  const ms = days * 86400 * 1000;
+  // Se mira cada hora si toca, según la fecha del último: un temporizador de varias
+  // semanas desborda setInterval, y además volvía a empezar en cada reinicio.
   _autoBackupTimer = setInterval(() => {
     try {
+      const last = Math.max(0, ...backupDirs().filter(d => d.startsWith('backup-auto-')).map(backupTime));
+      if (Date.now() - last < days * 86400 * 1000) return;
       const b = createBackup('auto');
       console.log(`Auto backup: ${b.name} (${b.files} files)`);
     } catch(e) { console.warn('Auto backup failed:', e.message); }
-  }, ms);
+  }, 60 * 60 * 1000);
   console.log(`Auto backup interval: ${days}d`);
 }
 
@@ -1437,21 +1512,17 @@ async function runChecks() {
     if (isHb) { await runHeartbeat(site); continue; }
     let result = await checkSiteResilient(site);
     const ts = Date.now();
-    if (!history[site.id]) history[site.id] = [];
-    const entry = { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl, redirects: result.redirects || null };
-    if (shouldRecordEntry(site.id, entry)) {
-      history[site.id].push(entry);
-      _lastEntryKey[site.id] = { up: result.up, responseTime: result.responseTime };
-      const maxH = cfg.maxHistory || 500;
-      if (history[site.id].length > maxH) history[site.id] = history[site.id].slice(-maxH);
-      markHistoryDirty();
-    }
+    recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl, redirects: result.redirects || null });
+    markHistoryDirty();
     const anomaly = detectAnomaly(history[site.id]);
     status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id, paused: false, maintenance: !!site.maintenance, degraded: !!anomaly, anomaly };
     await handleAlerts(site, result);
     // Auto-diagnose on first down detection
     if (!result.up && (!diagCache[site.id] || diagCache[site.id].ts < Date.now() - 300000)) {
-      runDiagnostic(site.url).then(d => { diagCache[site.id] = d; }).catch(() => {});
+      if (!diagRunning.has(site.id)) {
+        diagRunning.add(site.id);
+        runDiagnostic(site.url).then(d => { diagCache[site.id] = d; }).catch(() => {}).finally(() => diagRunning.delete(site.id));
+      }
     }
     // Network cross-verification on down
     const netCfg = loadConfig();
@@ -1475,13 +1546,17 @@ async function runChecks() {
 
 // Config
 app.get('/api/config', (req, res) => {
-  const cfg = loadConfig();
-  const safe = { ...cfg, smtp: { ...cfg.smtp, pass: cfg.smtp?.pass ? PASS_PLACEHOLDER : '' } };
-  res.json(safe);
+  res.json(configForPanel(loadConfig()));
 });
+// Lo que ve el panel: sin la contraseña del correo ni el hash de acceso
+function configForPanel(cfg) {
+  const { passwordHash, ...auth } = cfg.auth || {};
+  return { ...cfg, auth, smtp: { ...cfg.smtp, pass: cfg.smtp?.pass ? PASS_PLACEHOLDER : '' } };
+}
 app.put('/api/config', (req, res) => {
   const current = loadConfig();
-  const updated = { ...current, ...req.body };
+  // La contraseña de acceso solo se cambia en /api/auth/password
+  const updated = { ...current, ...req.body, auth: current.auth };
   // Preserve existing password if frontend sends placeholder
   if (updated.smtp?.pass === PASS_PLACEHOLDER) {
     updated.smtp.pass = current.smtp?.pass || '';
@@ -1504,7 +1579,7 @@ app.put('/api/config', (req, res) => {
     else if (!nowEnabled && wasEnabled) netHeartbeat.stop();
     else if (nowEnabled && changed) netHeartbeat.start(); // darse a conocer con los datos nuevos
   }
-  res.json({ ok: true, config: updated });
+  res.json({ ok: true, config: configForPanel(updated) });
 });
 
 // Status
@@ -1523,7 +1598,7 @@ app.get('/api/status/public', (req, res) => {
     if (!site) return;
     if (site.public === false) return; // private site: never shown publicly
     if (tag && tag !== 'all' && !(site.tags || []).some(t => t.toLowerCase() === tag.toLowerCase())) return;
-    const st = computeStats(history[id] || []);
+    const st = publicStats(id);
     pub[id] = {
       kind: siteKind(site), up: s.up, pending: !!s.pending, name: s.name, url: s.url, lastCheck: s.lastCheck,
       ...(hb.isHeartbeat(site) ? { type: 'heartbeat', lastPing: s.lastPing || null } : {}),
@@ -1695,10 +1770,7 @@ app.post('/api/check/:id', async (req, res) => {
   const result = await checkSiteResilient(site);
   const ts = Date.now();
   status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id, maintenance: !!site.maintenance };
-  if (!history[site.id]) history[site.id] = [];
-  history[site.id].push({ ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl });
-  const maxH = loadConfig().maxHistory || 500;
-  if (history[site.id].length > maxH) history[site.id] = history[site.id].slice(-maxH);
+  recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl });
   flushHistoryNow();
   res.json({ ...status[site.id], stats: computeStats(history[site.id]) });
 });
@@ -1736,10 +1808,25 @@ app.get('/api/metrics/history', requireAuth, (req, res) => {
 
 
 // ─── Backup ───────────────────────────────────────────────────────
+// Fecha que lleva el nombre de un backup (UTC), o 0 si no es uno de los nuestros
+function backupTime(name) {
+  const m = /^backup-.*(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)$/.exec(name);
+  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) || 0 : 0;
+}
+// Carpetas de backup, de la más reciente a la más antigua
+function backupDirs() {
+  if (!fs.existsSync(BACKUPS_DIR)) return [];
+  return fs.readdirSync(BACKUPS_DIR)
+    .filter(d => { try { return /^[^.<>"'&`\\][^<>"'&`\\]*$/.test(d) && fs.statSync(path.join(BACKUPS_DIR, d)).isDirectory(); } catch { return false; } })
+    .sort((a, b) => backupTime(b) - backupTime(a) || b.localeCompare(a));
+}
+// Ruta de un backup de la lista, o null: el nombre llega en la URL
+const backupPath = name => (backupDirs().includes(name) ? path.join(BACKUPS_DIR, name) : null);
+
 function createBackup(label) {
   fs.mkdirSync(BACKUPS_DIR, { recursive: true });
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const name = `backup-${label}-${ts}`;
+  const name = `backup-${String(label).replace(/[^\w-]+/g, '_').slice(0, 60)}-${ts}`;
   const backupDir = path.join(BACKUPS_DIR, name);
   fs.mkdirSync(backupDir, { recursive: true });
   // Copy all files in DATA_DIR (not subdirs, not .secret)
@@ -1749,23 +1836,13 @@ function createBackup(label) {
   });
   files.forEach(f => fs.copyFileSync(path.join(DATA_DIR, f), path.join(backupDir, f)));
   // Keep only last 10 backups
-  const all = fs.readdirSync(BACKUPS_DIR)
-    .filter(d => fs.statSync(path.join(BACKUPS_DIR, d)).isDirectory())
-    .sort();
-  if (all.length > 10) {
-    all.slice(0, all.length - 10).forEach(d => {
-      fs.rmSync(path.join(BACKUPS_DIR, d), { recursive: true, force: true });
-    });
-  }
+  backupDirs().filter(backupTime).slice(10)
+    .forEach(d => fs.rmSync(path.join(BACKUPS_DIR, d), { recursive: true, force: true }));
   return { name, files: files.length, path: backupDir };
 }
 
 function listBackups() {
-  if (!fs.existsSync(BACKUPS_DIR)) return [];
-  return fs.readdirSync(BACKUPS_DIR)
-    .filter(d => fs.statSync(path.join(BACKUPS_DIR, d)).isDirectory())
-    .sort().reverse()
-    .map(d => {
+  return backupDirs().map(d => {
       const dir = path.join(BACKUPS_DIR, d);
       const files = fs.readdirSync(dir);
       const size = files.reduce((a, f) => {
@@ -1812,22 +1889,37 @@ function downloadToFile(url, dest, _redirects) {
   });
 }
 
+// El actualizador solo copia archivos: una versión con dependencias nuevas no
+// arrancaría. Devuelve las que faltan o tienen otra versión mayor.
+function missingPackages(pkg) {
+  return Object.entries(pkg.dependencies || {}).filter(([name, range]) => {
+    try {
+      const have = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'node_modules', name, 'package.json'), 'utf8')).version;
+      const want = /\d+/.exec(range);
+      return !!want && want[0] !== have.split('.')[0];
+    } catch { return true; }
+  }).map(([name]) => name);
+}
+
 function inspectUpdateZip(zipPath) {
   try {
     const listing = execSync(`unzip -l "${zipPath}"`, { timeout: 10000, encoding: 'utf8' });
     const rootMatch = listing.match(/\s(status(?:mon|verse)-v[\d.+]+)\//i);
     const rootDir = rootMatch ? rootMatch[1] : null;
     let version = rootDir ? rootDir.replace(/^status(mon|verse)-v/i, '') : 'desconocida';
+    let missing = [];
     try {
       const pkgPath = rootDir ? `${rootDir}/package.json` : 'package.json';
       const pkgRaw = execSync(`unzip -p "${zipPath}" "${pkgPath}"`, { timeout: 5000, encoding: 'utf8' });
       const pkg = JSON.parse(pkgRaw);
       if (pkg.version) version = pkg.version;
+      missing = missingPackages(pkg);
     } catch {}
+    if (missing.length) throw Object.assign(new Error(`La v${version} necesita componentes que esta instalación no tiene (${missing.join(', ')}). Actualiza la imagen de Docker en vez de usar el ZIP`), { readable: true });
     const size = fs.statSync(zipPath).size;
     return { version, rootDir, size, ts: Date.now() };
   } catch(e) {
-    throw new Error(`No se pudo leer el ZIP: ${e.message}`);
+    throw e.readable ? e : new Error(`No se pudo leer el ZIP: ${e.message}`);
   }
 }
 
@@ -1881,7 +1973,10 @@ app.post('/api/update/apply', requireAuth, async (req, res) => {
     let meta = {};
     try { meta = JSON.parse(fs.readFileSync(UPDATE_META, 'utf8')); } catch {}
 
-    // 1. Backup automático de /data antes de aplicar
+    // 1. Backup automático de /data antes de aplicar, con lo que aún está en memoria:
+    // al reiniciar se perdería
+    flushHistoryNow();
+    if (metricsHistory.length) atomicWriteFileSync(METRICS_FILE, JSON.stringify(metricsHistory));
     const backup = createBackup('pre-update');
 
     // 2. Extraer ZIP en directorio temporal
@@ -2105,7 +2200,7 @@ app.put('/api/sites/reorder', (req, res) => {
 // ─── Export / Import ──────────────────────────────────────────────
 app.get('/api/export', (req, res) => {
   const cfg  = loadConfig();
-  const safe = { ...cfg };
+  const { auth, ...safe } = cfg; // sin el hash de acceso
   if (safe.smtp?.pass) safe.smtp = { ...safe.smtp, pass: '' }; // strip password
   const payload = { version: APP_VERSION, exportedAt: new Date().toISOString(), sites: loadSites(), config: safe };
   res.setHeader('Content-Disposition', `attachment; filename="statusmon-backup-${Date.now()}.json"`);
@@ -2118,14 +2213,16 @@ app.post('/api/import', (req, res) => {
     if (incomingSites?.sites) {
       const cur = loadSites();
       const existingIds = new Set(cur.sites.map(s => s.id));
-      const toAdd = incomingSites.sites.filter(s => !existingIds.has(s.id));
+      const toAdd = incomingSites.sites.filter(s => s && !existingIds.has(s.id));
+      // El id acaba en rutas y en el HTML del panel: uno extraño se sustituye
+      toAdd.forEach((s, i) => { if (!/^[\w-]{1,64}$/.test(s.id)) s.id = `${Date.now()}${i}`; });
       cur.sites = [...cur.sites, ...toAdd];
       saveSites(cur);
       sitesImported = toAdd.length;
     }
     if (config) {
       const cur = loadConfig();
-      const merged = { ...cur, ...config };
+      const merged = { ...cur, ...config, auth: cur.auth }; // no cambia la contraseña de acceso
       // Preserve SMTP password if not present in import
       if (!config.smtp?.pass) merged.smtp = { ...(merged.smtp||{}), pass: cur.smtp?.pass || '' };
       saveConfig(merged);
@@ -2256,9 +2353,9 @@ app.get('/api/data/stats', (req, res) => {
 // Delete old backups
 // GET /api/backups/:name/download — descarga backup como ZIP (pure Node.js, sin binario zip)
 app.get('/api/backups/:name/download', requireAuth, (req, res) => {
-  const name = path.basename(req.params.name);
-  const backupDir = path.join(BACKUPS_DIR, name);
-  if (!fs.existsSync(backupDir)) return res.status(404).json({ error: 'Backup no encontrado' });
+  const name = req.params.name;
+  const backupDir = backupPath(name);
+  if (!backupDir) return res.status(404).json({ error: 'Backup no encontrado' });
   try {
     const entries = fs.readdirSync(backupDir)
       .filter(f => fs.statSync(path.join(backupDir, f)).isFile())
@@ -2315,8 +2412,8 @@ app.post('/api/backups/restore', requireAuth,
 
 app.delete('/api/backups/:name', (req, res) => {
   try {
-    const target = path.join(BACKUPS_DIR, path.basename(req.params.name));
-    if (!fs.existsSync(target)) return res.status(404).json({ error: 'Not found' });
+    const target = backupPath(req.params.name);
+    if (!target) return res.status(404).json({ error: 'Not found' });
     fs.rmSync(target, { recursive: true, force: true });
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -2353,53 +2450,50 @@ app.get('/api/auth/status', (req, res) => {
   // Check if currently authenticated
   let authenticated = false;
   if (hasPassword) {
-    const token = req.headers.authorization?.replace('Bearer ', '') || req.cookies?.token;
-    if (token) {
-      try { jwt.verify(token, getJwtSecret()); authenticated = true; } catch {}
-    }
+    authenticated = validSession(req, cfg);
   }
   res.json({ authEnabled: hasPassword, authenticated: hasPassword ? authenticated : true });
 });
 
 app.post('/api/auth/login', async (req, res) => {
-  const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown';
-  const bf = checkBruteForce(ip);
-  if (bf.locked) return res.status(429).json({ error: `Demasiados intentos. Espera ${bf.remaining}s.`, remaining: bf.remaining });
+  const buckets = loginBuckets(req);
+  const remaining = loginLockedFor(buckets);
+  if (remaining) return res.status(429).json({ error: `Demasiados intentos. Espera ${remaining}s.`, remaining });
 
   const cfg = loadConfig();
   if (!cfg.auth?.passwordHash) return res.status(400).json({ error: 'No password configured' });
 
   const { password } = req.body;
-  if (!password) return res.status(400).json({ error: 'Password required' });
+  if (typeof password !== 'string' || !password) return res.status(400).json({ error: 'Password required' });
 
-  const valid = await bcrypt.compare(password, cfg.auth.passwordHash);
-  if (!valid) {
-    recordFailedAttempt(ip);
-    const bf2 = checkBruteForce(ip);
-    const attemptsLeft = MAX_ATTEMPTS - bf2.count;
-    return res.status(401).json({ error: 'Contraseña incorrecta', attemptsLeft: Math.max(0, attemptsLeft) });
+  countLogin(buckets);
+  if (!await bcrypt.compare(password, cfg.auth.passwordHash)) {
+    const used = loginAttempts.get(buckets[0].key)?.count || 0;
+    return res.status(401).json({ error: 'Contraseña incorrecta', attemptsLeft: Math.max(0, MAX_ATTEMPTS - used) });
   }
-
-  resetAttempts(ip);
-  const token = jwt.sign({ admin: true }, getJwtSecret(), { expiresIn: cfg.auth?.jwtExpiry || '24h' });
-  res.json({ ok: true, token });
+  forgiveLogin(buckets);
+  res.json({ ok: true, token: newSession(cfg) });
 });
 
 app.post('/api/auth/logout', (req, res) => res.json({ ok: true }));
 
+// Pública solo para crear la primera contraseña. Cambiarla exige sesión y la actual.
 app.post('/api/auth/password', async (req, res) => {
   const { password, currentPassword } = req.body;
-  if (!password || password.length < 6) return res.status(400).json({ error: 'Mínimo 6 caracteres' });
-  const cfg = loadConfig();
-  // If password already set, require current password (checked by middleware already but double-check)
-  if (cfg.auth?.passwordHash && currentPassword) {
-    const valid = await bcrypt.compare(currentPassword, cfg.auth.passwordHash);
-    if (!valid) return res.status(401).json({ error: 'Contraseña actual incorrecta' });
+  if (typeof password !== 'string' || password.length < 6) return res.status(400).json({ error: 'Mínimo 6 caracteres' });
+  const before = loadConfig();
+  if (before.auth?.enabled && before.auth.passwordHash) {
+    if (!validSession(req, before)) return res.status(401).json({ error: 'Unauthorized' });
+    if (typeof currentPassword !== 'string' || !await bcrypt.compare(currentPassword, before.auth.passwordHash)) {
+      return res.status(403).json({ error: 'La contraseña actual no es correcta' });
+    }
   }
   const hash = await bcrypt.hash(password, 12);
+  const cfg = loadConfig();
+  if (cfg.auth?.passwordHash !== before.auth?.passwordHash) return res.status(409).json({ error: 'La contraseña acaba de cambiar. Vuelve a entrar.' });
   cfg.auth = { ...cfg.auth, enabled: true, passwordHash: hash };
   saveConfig(cfg);
-  res.json({ ok: true });
+  res.json({ ok: true, token: newSession(cfg) });
 });
 
 app.delete('/api/auth/password', requireAuth, (req, res) => {
@@ -2458,13 +2552,14 @@ async function runDiagnostic(url) {
 
   // Traceroute (tracepath or traceroute, whichever available)
   try {
-    const cmd = (() => {
-      try { execSync('which tracepath 2>/dev/null', { timeout: 1000 }); return `tracepath -n -m 15 ${hostname}`; } catch {}
-      try { execSync('which traceroute 2>/dev/null', { timeout: 1000 }); return `traceroute -n -m 15 -w 2 ${hostname}`; } catch {}
-      return null;
-    })();
-    if (cmd) {
-      const out = execSync(cmd, { timeout: 20000, encoding: 'utf8' });
+    // Sin bloquear: puede tardar 20 s, y mientras tanto hay que seguir atendiendo
+    const host = hostname.replace(/^\[|\]$/g, '');
+    if (!/^[a-z0-9_][\w.:-]*$/i.test(host)) throw new Error('Nombre de host no válido');
+    const run = (cmd, args) => new Promise((ok, fail) => execFile(cmd, args, { timeout: 20000 }, (e, stdout) => (e && !stdout ? fail(e) : ok(stdout))));
+    const out = await run('tracepath', ['-n', '-m', '15', host])
+      .catch(e => { if (e.code !== 'ENOENT') throw e; return run('traceroute', ['-n', '-m', '15', '-w', '2', host]); })
+      .catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
+    if (out !== null) {
       const hops = out.split('\n').slice(1).filter(Boolean).map(line => {
         const m = line.match(/^\s*(\d+).*?([\d.]+)\s+([\d.]+)\s*ms/);
         if (!m) return null;
@@ -2483,6 +2578,7 @@ async function runDiagnostic(url) {
 
 // Cache last diagnostic per site
 const diagCache = {};
+const diagRunning = new Set();
 
 app.post('/api/diagnose/:id', async (req, res) => {
   const { sites } = loadSites();
