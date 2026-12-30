@@ -132,7 +132,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── heartbeats.json      # Último ping de cada tarea (heartbeat)
 ├── metrics.json         # Métricas del servidor (RAM, CPU, disco)
 ├── .secret              # Clave de cifrado AES-256 (generada automáticamente)
-├── .jwtsecret           # Clave JWT (generada automáticamente)
+├── .sessionkey          # Clave que firma las sesiones (generada automáticamente)
 ├── .vapid.json          # Claves VAPID para Web Push (generadas automáticamente)
 ├── .push-subs.json      # Suscripciones Web Push activas
 ├── peers.json           # Nodos conocidos de la red
@@ -141,7 +141,9 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 └── releases/            # ZIPs de versiones aplicadas (para descarga desde el panel)
 ```
 
-Los backups van aparte, en `/backups` (`BACKUPS_DIR`).
+Los backups van aparte, en `/backups` (`BACKUPS_DIR`). No incluyen `.secret` ni `.sessionkey`, pero sí la configuración y las claves de la red y de Web Push: guárdalos como datos privados.
+
+Si `config.json` se daña y no hay ningún backup, el panel queda cerrado: arregla el archivo, o bórralo para empezar de cero (el panel pedirá una contraseña nueva).
 
 > **Nunca borres `.secret`** — se usa para descifrar las contraseñas SMTP guardadas. Si se pierde tendrás que reconfigurar el correo.
 

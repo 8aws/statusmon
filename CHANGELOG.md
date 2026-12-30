@@ -5,6 +5,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
+## [5.9.2] — 2026-12-30
+
+⚠️ **Actualización de seguridad recomendada.** Después de actualizar tendrás que iniciar sesión una vez.
+
+### Security
+- **La clave que firma las sesiones ya no va en los backups** y se renueva al actualizar, así que los backups anteriores dejan de servir para entrar. Si has compartido alguno, cambia además la contraseña: el backup contiene su huella cifrada.
+- **Una configuración ilegible ya no deja el panel abierto** — si `config.json` está dañado o no se puede leer, se usa la última versión buena o la de un backup; si no hay ninguna, el panel se cierra hasta que se arregle.
+- Las respuestas de error ya no incluyen detalles internos del servidor.
+
+---
+
 ## [5.9.1] — 2026-12-30
 
 ⚠️ **Actualización de seguridad: instálala cuanto antes**, sobre todo si se puede entrar en tu StatusMon desde internet. Afecta a todas las versiones anteriores. Después de actualizar tendrás que iniciar sesión una vez.

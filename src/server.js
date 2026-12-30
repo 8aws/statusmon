@@ -64,7 +64,7 @@ function buildZipBuffer(entries) {
 // ──────────────────────────────────────────────────────────────────
 const nodemailer = require('nodemailer');
 
-const APP_VERSION = '5.9.1';
+const APP_VERSION = '5.9.2';
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const netCrypto = require('./network/crypto');
@@ -306,13 +306,21 @@ function decrypt(enc) {
 const PASS_PLACEHOLDER = '••••••••';
 
 // ─── Auth system ──────────────────────────────────────────────────
-const JWT_SECRET_FILE = path.join(DATA_DIR, '.jwtsecret');
-function getJwtSecret() {
-  if (!fs.existsSync(JWT_SECRET_FILE)) {
-    const s = crypto.randomBytes(64).toString('hex');
-    fs.writeFileSync(JWT_SECRET_FILE, s, { mode: 0o600 });
+// La clave que firma las sesiones no va en los backups: con ella y el hash de la
+// contraseña se podrían fabricar sesiones.
+const SESSION_KEY_FILE = path.join(DATA_DIR, '.sessionkey');
+const NOT_IN_BACKUPS = new Set(['.secret', '.sessionkey', '.jwtsecret']);
+// La clave anterior sí iba en los backups: se retira y todas sus sesiones caducan
+try { fs.rmSync(path.join(DATA_DIR, '.jwtsecret'), { force: true }); }
+catch (e) { console.warn('[auth] no se pudo borrar la clave antigua:', e.message); }
+function getSessionKey() {
+  let key = '';
+  try { key = fs.readFileSync(SESSION_KEY_FILE, 'utf8').trim(); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (key.length < 32) {
+    key = crypto.randomBytes(64).toString('hex');
+    fs.writeFileSync(SESSION_KEY_FILE, key, { mode: 0o600 });
   }
-  return fs.readFileSync(JWT_SECRET_FILE, 'utf8').trim();
+  return key;
 }
 
 // Límite de intentos de acceso: por cliente y, detrás de un proxy, también por
@@ -350,6 +358,7 @@ function forgiveLogin([client, proxy]) {
 // Auth middleware — skips if auth not configured
 function requireAuth(req, res, next) {
   const cfg = loadConfig();
+  if (configUnreadable) return res.status(503).json({ error: CONFIG_ERROR });
   if (!cfg.auth?.enabled || !cfg.auth?.passwordHash) return next();
   if (!validSession(req, cfg)) return res.status(401).json({ error: 'Unauthorized' });
   next();
@@ -358,11 +367,11 @@ function requireAuth(req, res, next) {
 // La sesión va ligada a la contraseña con la que se abrió: al cambiarla, las
 // demás dejan de valer.
 const passwordMark = cfg => crypto.createHash('sha256').update(cfg.auth?.passwordHash || '').digest('hex').slice(0, 16);
-const newSession = cfg => jwt.sign({ admin: true, pw: passwordMark(cfg) }, getJwtSecret(), { expiresIn: cfg.auth?.jwtExpiry || '24h' });
+const newSession = cfg => jwt.sign({ admin: true, pw: passwordMark(cfg) }, getSessionKey(), { expiresIn: cfg.auth?.jwtExpiry || '24h' });
 function validSession(req, cfg) {
   const token = req.headers.authorization?.replace('Bearer ', '') || req.cookies?.token;
   if (!token) return false;
-  try { return jwt.verify(token, getJwtSecret()).pw === passwordMark(cfg); } catch { return false; }
+  try { return jwt.verify(token, getSessionKey()).pw === passwordMark(cfg); } catch { return false; }
 }
 
 // Simple cookie parser (no dep)
@@ -371,7 +380,7 @@ app.use((req, res, next) => {
   const c = req.headers.cookie;
   if (c) c.split(';').forEach(p => {
     const [k, v] = p.trim().split('=');
-    req.cookies[k] = decodeURIComponent(v || '');
+    try { req.cookies[k] = decodeURIComponent(v || ''); } catch { req.cookies[k] = v; }
   });
   next();
 });
@@ -423,36 +432,61 @@ const DEFAULT_CONFIG = {
   }
 };
 
-let _configRecoveryDone = false;
+// Si config.json no se puede leer no vale seguir con los valores por defecto:
+// dejarían el panel sin contraseña.
+let _lastGoodConfig = null;    // texto del último config.json leído bien
+let configUnreadable = false;  // no se puede leer y no hay copia: panel cerrado
+let _configFailing = false;    // para avisar una sola vez por avería
+const CONFIG_ERROR = 'No se puede leer config.json. El panel queda cerrado hasta que se arregle el archivo: mira el registro del contenedor.';
+
+function parseConfig(txt) {
+  const data = JSON.parse(txt);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SyntaxError('no es un objeto JSON');
+  return data;
+}
+
+// Contenido de config.json; si falla, la última copia buena o la de un backup
+function readConfig() {
+  try {
+    const txt = fs.readFileSync(CONFIG_FILE, 'utf8');
+    const data = parseConfig(txt);
+    _lastGoodConfig = txt;
+    _configFailing = false;
+    return data;
+  } catch (e) {
+    const first = !_configFailing;
+    _configFailing = true;
+    if (first) console.error(`[data] config.json ilegible (${e.message})`);
+    // Con código es un fallo del sistema (permisos, demasiados ficheros abiertos),
+    // no un archivo dañado: no se toca nada
+    const damaged = !e.code;
+    if (damaged && first) preserveCorrupt(CONFIG_FILE);
+    if (_lastGoodConfig) return parseConfig(_lastGoodConfig);
+    const rec = damaged ? recoverFromBackup('config.json') : null;
+    if (rec) {
+      try {
+        const txt = JSON.stringify(rec.data, null, 2);
+        const data = parseConfig(txt);
+        atomicWriteFileSync(CONFIG_FILE, txt);
+        _lastGoodConfig = txt;
+        console.error(`[data] config.json recuperado del backup ${rec.from}`);
+        return data;
+      } catch (err) { console.error('[data] no se pudo recuperar config.json:', err.message); }
+    }
+    if (first) console.error('[data] sin copia de config.json: panel cerrado. Arregla el archivo, o bórralo para empezar de cero.');
+    return null;
+  }
+}
+
 function loadConfig() {
   if (!fs.existsSync(CONFIG_FILE)) {
     atomicWriteFileSync(CONFIG_FILE, JSON.stringify(DEFAULT_CONFIG, null, 2));
+    configUnreadable = false;
     return { ...DEFAULT_CONFIG };
   }
-  let source = null;
-  try {
-    const txt = fs.readFileSync(CONFIG_FILE, 'utf8');
-    if (!txt.trim()) throw new Error('config.json is empty');
-    source = JSON.parse(txt);
-  } catch (e) {
-    // File exists but is unreadable (e.g. truncated to 0 bytes by a power loss).
-    // Try to recover from a backup before falling back to defaults, and never
-    // overwrite the corrupt file with defaults — preserve it for inspection.
-    if (!_configRecoveryDone) {
-      _configRecoveryDone = true;
-      console.error(`[data] config.json unreadable (${e.message}); attempting recovery`);
-      preserveCorrupt(CONFIG_FILE);
-      const rec = recoverFromBackup('config.json');
-      if (rec) {
-        console.error(`[data] recovered config.json from backup ${rec.from}`);
-        try { atomicWriteFileSync(CONFIG_FILE, JSON.stringify(rec.data, null, 2)); } catch {}
-        source = rec.data;
-      } else {
-        console.error('[data] no backup for config.json; using defaults (NOT overwriting corrupt file)');
-      }
-    }
-    if (!source) return { ...DEFAULT_CONFIG };
-  }
+  const source = readConfig();
+  configUnreadable = !source;
+  if (!source) return { ...DEFAULT_CONFIG };
   const raw = { ...DEFAULT_CONFIG, ...source };
   // Decrypt password in memory — never expose encrypted blob outside server
   if (raw.smtp && raw.smtp.pass && raw.smtp.pass !== '') {
@@ -461,6 +495,8 @@ function loadConfig() {
   return raw;
 }
 function saveConfig(c) {
+  // Guardar ahora pisaría el archivo dañado con los valores por defecto
+  if (configUnreadable) throw new Error(CONFIG_ERROR);
   const toSave = { ...c };
   if (toSave.smtp && toSave.smtp.pass) {
     toSave.smtp = { ...toSave.smtp, pass: encrypt(toSave.smtp.pass) };
@@ -1829,10 +1865,10 @@ function createBackup(label) {
   const name = `backup-${String(label).replace(/[^\w-]+/g, '_').slice(0, 60)}-${ts}`;
   const backupDir = path.join(BACKUPS_DIR, name);
   fs.mkdirSync(backupDir, { recursive: true });
-  // Copy all files in DATA_DIR (not subdirs, not .secret)
+  // Copy all files in DATA_DIR (not subdirs, not the secret keys)
   const files = fs.readdirSync(DATA_DIR).filter(f => {
     const full = path.join(DATA_DIR, f);
-    return fs.statSync(full).isFile() && f !== '.secret';
+    return fs.statSync(full).isFile() && !NOT_IN_BACKUPS.has(f);
   });
   files.forEach(f => fs.copyFileSync(path.join(DATA_DIR, f), path.join(backupDir, f)));
   // Keep only last 10 backups
@@ -2358,7 +2394,8 @@ app.get('/api/backups/:name/download', requireAuth, (req, res) => {
   if (!backupDir) return res.status(404).json({ error: 'Backup no encontrado' });
   try {
     const entries = fs.readdirSync(backupDir)
-      .filter(f => fs.statSync(path.join(backupDir, f)).isFile())
+      // Los backups antiguos aún llevan la clave de sesión: no se descarga
+      .filter(f => !NOT_IN_BACKUPS.has(f) && fs.statSync(path.join(backupDir, f)).isFile())
       .map(f => ({ name: `${name}/${f}`, data: fs.readFileSync(path.join(backupDir, f)) }));
     if (entries.length === 0) return res.status(404).json({ error: 'Backup vacío' });
     const zipBuf = buildZipBuffer(entries);
@@ -2392,9 +2429,9 @@ app.post('/api/backups/restore', requireAuth,
         fs.statSync(path.join(restoreDir, e)).isDirectory()
       );
       const srcDir = entries.length === 1 ? path.join(restoreDir, entries[0]) : restoreDir;
-      // Copiar ficheros a DATA_DIR (nunca .secret — cada instancia tiene su propia clave)
+      // Copiar ficheros a DATA_DIR (nunca las claves: cada instancia tiene las suyas)
       const files = fs.readdirSync(srcDir).filter(f =>
-        fs.statSync(path.join(srcDir, f)).isFile() && f !== '.secret'
+        fs.statSync(path.join(srcDir, f)).isFile() && !NOT_IN_BACKUPS.has(f)
       );
       files.forEach(f => fs.copyFileSync(path.join(srcDir, f), path.join(DATA_DIR, f)));
       // Limpiar temporales
@@ -2446,6 +2483,7 @@ app.post('/api/data/compact', (req, res) => {
 // ─── Auth endpoints ───────────────────────────────────────────────
 app.get('/api/auth/status', (req, res) => {
   const cfg = loadConfig();
+  if (configUnreadable) return res.json({ authEnabled: true, authenticated: false, error: CONFIG_ERROR });
   const hasPassword = !!(cfg.auth?.passwordHash);
   // Check if currently authenticated
   let authenticated = false;
@@ -2461,6 +2499,7 @@ app.post('/api/auth/login', async (req, res) => {
   if (remaining) return res.status(429).json({ error: `Demasiados intentos. Espera ${remaining}s.`, remaining });
 
   const cfg = loadConfig();
+  if (configUnreadable) return res.status(503).json({ error: CONFIG_ERROR });
   if (!cfg.auth?.passwordHash) return res.status(400).json({ error: 'No password configured' });
 
   const { password } = req.body;
@@ -2482,6 +2521,7 @@ app.post('/api/auth/password', async (req, res) => {
   const { password, currentPassword } = req.body;
   if (typeof password !== 'string' || password.length < 6) return res.status(400).json({ error: 'Mínimo 6 caracteres' });
   const before = loadConfig();
+  if (configUnreadable) return res.status(503).json({ error: CONFIG_ERROR });
   if (before.auth?.enabled && before.auth.passwordHash) {
     if (!validSession(req, before)) return res.status(401).json({ error: 'Unauthorized' });
     if (typeof currentPassword !== 'string' || !await bcrypt.compare(currentPassword, before.auth.passwordHash)) {
@@ -2938,6 +2978,16 @@ app.get('/:tag', (req, res, next) => {
   const reserved = ['admin','widget','login','manifest.json','sw.js','icon-192.svg','icon-512.svg'];
   if (reserved.includes(req.params.tag) || req.params.tag.includes('.')) return next();
   res.sendFile(path.join(__dirname, '../public/status.html'));
+});
+
+// Errores no previstos: al cliente, un mensaje; el detalle, solo al registro
+app.use((err, req, res, next) => {
+  const code = err.status || err.statusCode;
+  const status = code >= 400 && code < 600 ? code : 500;
+  // La ruta declarada y no la pedida: la de los pings lleva un token
+  if (status >= 500) console.error(`[error] ${req.method} ${req.route?.path || req.path}:`, err.stack || err);
+  if (res.headersSent) return next(err);
+  res.status(status).json({ error: status === 413 ? 'Envío demasiado grande' : status < 500 ? 'Petición no válida' : 'Error interno' });
 });
 
 // Flush history on graceful shutdown

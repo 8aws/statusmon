@@ -1,6 +1,20 @@
 {
   "releases": [
     {
+      "version": "5.9.2",
+      "date": "2026-12-30",
+      "title": "Backups y sesiones más seguros",
+      "description": "Actualización de seguridad recomendada. La clave de sesión deja de ir en los backups y una configuración ilegible ya no deja el panel abierto.",
+      "highlights": [
+        "La clave de sesión ya no va en los backups",
+        "Si config.json no se puede leer, el panel se cierra",
+        "Los errores no muestran detalles internos"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.9.2/statusmon-v5.9.2.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.9.2"
+    },
+    {
       "version": "5.9.1",
       "date": "2026-12-30",
       "title": "Seguridad y avisos que siempre llegan",

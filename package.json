@@ -1,6 +1,6 @@
 {
   "name": "statusmon",
-  "version": "5.9.1",
+  "version": "5.9.2",
   "description": "Self-hosted uptime & performance monitor",
   "main": "src/server.js",
   "scripts": {

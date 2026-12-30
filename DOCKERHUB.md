@@ -107,7 +107,7 @@ All data is stored in the bind-mounted `/data` directory on the host. **Never de
 ├── sites.json        # Monitored sites
 ├── history.json      # Check history (up to 7 days)
 ├── .secret           # AES-256 key (auto-generated)
-├── .jwtsecret        # JWT key (auto-generated)
+├── .sessionkey       # Session signing key (auto-generated, not included in backups)
 ├── .vapid.json       # Web Push keys (auto-generated)
 └── releases/         # Applied update ZIPs
 ```

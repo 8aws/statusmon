@@ -105,6 +105,10 @@ async function init() {
   const res = await fetch('/api/auth/status');
   const data = await res.json();
   if (data.authenticated) { location.href = redirect; return; }
+  if (data.error) {
+    document.getElementById('loginError').textContent = data.error;
+    document.getElementById('loginError').classList.add('show');
+  }
   if (!data.authEnabled) {
     document.getElementById('loginMode').style.display = 'none';
     document.getElementById('setupMode').style.display = 'block';
