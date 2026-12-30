@@ -76,6 +76,8 @@ const maintenance = require('./maintenance');
 const daily = require('./daily');
 const hostAlerts = require('./hostalerts');
 const weekly = require('./report');
+const httpOpts = require('./httpopts');
+const domains = require('./domain');
 const netVerify = require('./network/verify');
 const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
@@ -873,34 +875,52 @@ function checkHttp(site) {
     const redirectChain = [];
     let ttfb = null;
     const needsBody = !!(site.contentCheck?.enabled && site.contentCheck?.text);
+    const custom = site.request || {};
+    let customHeaders = {}, expected = null;
+    try { customHeaders = httpOpts.parseHeaders(custom.headers); expected = httpOpts.parseCodes(custom.codes); }
+    catch (e) { return resolve({ up: false, responseTime: 0, ttfb: null, statusCode: null, error: e.message, bodySize: null, stack: null, ssl: null, checkType: 'http', redirects: null }); }
 
-    const doHop = (url, depth) => new Promise((ok, fail) => {
+    const doHop = (url, depth, method = custom.method || 'GET') => new Promise((ok, fail) => {
       if (depth > 10) return fail(new Error('Demasiadas redirecciones'));
       let u;
       try { u = new URL(url); } catch(e) { return fail(new Error('URL inválida: ' + url)); }
       const isHttps = u.protocol === 'https:';
       const lib2 = isHttps ? https : http;
       const hopStart = Date.now();
+      const own = httpOpts.sameTarget(firstUrl, u);
+      const body = own && method === 'POST' && custom.body ? Buffer.from(custom.body) : null;
+      const headers = { 'User-Agent': 'StatusMon/1.0', 'Accept': '*/*', 'Accept-Encoding': 'identity' };
+      if (method === 'POST') headers['Content-Length'] = body ? body.length : 0;
+      if (body && /^\s*[[{]/.test(custom.body)) headers['Content-Type'] = 'application/json';
+      else if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      if (own) Object.entries(customHeaders).forEach(([name, value]) => {
+        Object.keys(headers).filter(k => k.toLowerCase() === name.toLowerCase()).forEach(k => delete headers[k]);
+        headers[name] = value;
+      });
       const req = lib2.request({
         hostname: bareHost(u.hostname), port: u.port || (isHttps ? 443 : 80),
-        path: u.pathname + u.search || '/', method: 'GET', timeout,
-        headers: { 'User-Agent': 'StatusMon/1.0', 'Accept': '*/*', 'Accept-Encoding': 'identity' },
+        path: u.pathname + u.search || '/', method, timeout,
+        headers,
         rejectUnauthorized: false,
       }, (res) => {
         if (depth === 0) ttfb = Date.now() - start;
-        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        // Si la redirección es la respuesta esperada, no se sigue
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && !expected?.(res.statusCode)) {
           redirectChain.push({ url, status: res.statusCode, ms: Date.now() - hopStart });
           res.resume();
           let next;
           try { next = new URL(res.headers.location, url); } catch { return fail(new Error('Redirección inválida')); }
           if (!/^https?:$/.test(next.protocol)) return fail(new Error(`Redirección a ${next.protocol} no admitida`));
-          doHop(next.href, depth + 1).then(ok).catch(fail);
+          // Como los navegadores: tras 301-303 un POST sigue como GET
+          const then = method === 'POST' && res.statusCode < 307 ? 'GET' : method;
+          doHop(next.href, depth + 1, then).then(ok).catch(fail);
         } else {
           ok({ res, url, hopStart });
         }
       });
       req.on('timeout', () => { req.destroy(); fail(new Error('Timeout')); });
       req.on('error', fail);
+      if (body) req.write(body);
       req.end();
     });
 
@@ -925,8 +945,9 @@ function checkHttp(site) {
         res.destroy();
       }
       const totalTime = Date.now() - start;
-      const httpOk = res.statusCode < 400;
+      const httpOk = expected ? expected(res.statusCode) : res.statusCode < 400;
       let up = httpOk, error = null;
+      if (expected && !httpOk) error = `HTTP ${res.statusCode}, se esperaba ${custom.codes}`;
       if (up && needsBody) {
         const found = bodyText.includes(site.contentCheck.text);
         if (!found) { up = false; error = complete ? `Contenido no encontrado: "${site.contentCheck.text.slice(0, 60)}"` : 'La respuesta no llegó completa'; }
@@ -982,7 +1003,7 @@ async function checkSiteResilient(site) {
   // Fallback de protocolo: si sigue caído en una URL http/https, prueba el
   // esquema opuesto. Si el otro responde, lo consideramos "arriba" pero
   // avisamos de que la URL configurada usa el protocolo erróneo.
-  if (!result.up && (site.type === 'http' || !site.type)) {
+  if (!result.up && !site.request && (site.type === 'http' || !site.type)) {
     const m = /^(https?):\/\/(.*)$/i.exec(site.url || '');
     if (m) {
       const curScheme = m[1].toLowerCase();
@@ -1031,6 +1052,8 @@ const ALERT_LABELS = {
   ssl_warn: ['🟡', 'AVISO SSL'], ssl_critical: ['🔴', 'SSL CRÍTICO'],
   host_warn: ['🟠', 'SERVIDOR AL LÍMITE'], host_ok: ['🟢', 'SERVIDOR NORMAL'],
   reminder: ['🔴', 'SIGUE CAÍDO'],
+  domain_warn: ['🟡', 'EL DOMINIO CADUCA'], domain_critical: ['🔴', 'EL DOMINIO CADUCA YA'],
+  size_warn: ['🟠', 'COPIA MUY PEQUEÑA'],
   report: ['📊', 'RESUMEN SEMANAL'],
 };
 const NTFY_STYLE = {
@@ -1041,6 +1064,9 @@ const NTFY_STYLE = {
   host_warn:    { max: 4, tags: 'warning' },
   host_ok:      { max: 3, tags: 'white_check_mark' },
   reminder:     { max: 5, tags: 'rotating_light' },
+  domain_warn:  { max: 4, tags: 'warning' },
+  domain_critical: { max: 5, tags: 'rotating_light' },
+  size_warn:    { max: 4, tags: 'warning' },
   report:       { max: 3, tags: 'bar_chart' },
 };
 // Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
@@ -1221,7 +1247,7 @@ async function sendEmail(cfg, site, result, type) {
 const alertState = {}; // { siteId: { consecutive: 0, notified: false, wasDown: false } }
 // Lo ya avisado se guarda en disco: tras reiniciar no se repite el «caído» y el
 // «recuperado» llega aunque el servicio volviera con StatusMon apagado.
-const ALERT_FLAGS = ['notified', 'wasDown', 'sslWarnSent', 'sslCriticalSent'];
+const ALERT_FLAGS = ['notified', 'wasDown', 'sslWarnSent', 'sslCriticalSent', 'domainWarnSent', 'domainCriticalSent'];
 const ALERT_TIMES = ['downSince', 'lastNotified'];
 const newAlertState = () => ({ consecutive: 0, notified: false, wasDown: false, sslWarnSent: false, sslCriticalSent: false, downSince: 0, lastNotified: 0 });
 let _savedAlerts = null; // lo último escrito; null = aún nada en este arranque
@@ -1481,7 +1507,9 @@ function saveState(patch) {
 
 // ─── Resumen semanal ──────────────────────────────────────────────
 function sendReport(cfg = loadConfig()) {
-  const text = weekly.build({ sites: loadSites().sites, daily: dailyStats, status, today: dayOf(Date.now()), warnDays: cfg.sslWarnDays ?? 30 });
+  const { sites } = loadSites();
+  const merged = Object.fromEntries(sites.map(s => [s.id, { ...status[s.id], domain: domainInfo(s) }]));
+  const text = weekly.build({ sites, daily: dailyStats, status: merged, today: dayOf(Date.now()), warnDays: cfg.sslWarnDays ?? 30 });
   const site = { id: 'report', name: 'Tu semana', url: cfg.publicUrl || require('os').hostname() };
   notify(site, { up: true, detail: text }, 'report', { title: '📊 Resumen semanal', body: text.split('\n').slice(1, 3).join(' · ') });
   return text;
@@ -1529,6 +1557,56 @@ async function beatWatchdog(force = false) {
   watchdogLast = { ...await callUrl(url), ts: Date.now() };
   if (!watchdogLast.ok) console.warn('[vigilante] no se pudo llamar:', watchdogLast.error);
   return watchdogLast;
+}
+
+// ─── Caducidad de dominios ────────────────────────────────────────
+let domainCache = null;
+const domainStore = () => domainCache || (domainCache = loadState().domains || {});
+function domainInfo(site) {
+  const name = site.checkDomain && !hb.isHeartbeat(site) ? domains.registrable(site.url) : null;
+  if (!name) return null;
+  const c = domainStore()[name];
+  if (!c) return { name };
+  return c.expiry ? { name, expiry: c.expiry, daysLeft: Math.floor((c.expiry - Date.now()) / 86400000) } : { name, error: c.error };
+}
+let _domainRun = null;
+function checkDomains() {
+  _domainRun = _domainRun || (async () => {
+    const { sites } = loadSites();
+    for (const site of sites.filter(s => !s.paused)) {
+      const info = domainInfo(site);
+      if (!info) continue;
+      // El dato cambia poco: una consulta al día por dominio
+      if (!(Date.now() - (domainStore()[info.name]?.checkedAt || 0) < 86400000)) {
+        const found = await domains.lookup(info.name);
+        const prev = domainStore()[info.name];
+        // Un fallo pasajero no borra la fecha que ya se sabía
+        domainStore()[info.name] = { ...(found.expiry ? found : prev?.expiry ? { expiry: prev.expiry } : found), checkedAt: Date.now() };
+        saveState({ domains: domainStore() });
+      }
+      alertDomain(site);
+    }
+  })().finally(() => { _domainRun = null; });
+  return _domainRun;
+}
+function alertDomain(site) {
+  const cfg = loadConfig(), info = domainInfo(site);
+  if (typeof info?.daysLeft !== 'number') return;
+  if (cfg.maintenanceMode || site.maintenance || isMuted(site) || inMaintenanceWindow(site)) return;
+  const a = alertState[site.id] || (alertState[site.id] = newAlertState());
+  const warnDays = cfg.sslWarnDays ?? 30, critDays = cfg.sslCriticalDays ?? 7;
+  const text = `El dominio ${info.name} caduca en ${info.daysLeft} día(s)`;
+  const send = type => notify(site, { up: true, detail: text }, type, { title: `${ALERT_LABELS[type][0]} ${site.name}`, body: text });
+  if (info.daysLeft <= critDays && !a.domainCriticalSent) {
+    a.domainCriticalSent = true; a.domainWarnSent = true;
+    send('domain_critical');
+  } else if (info.daysLeft <= warnDays && !a.domainWarnSent) {
+    a.domainWarnSent = true;
+    send('domain_warn');
+  } else if (info.daysLeft > warnDays) {
+    a.domainWarnSent = false; a.domainCriticalSent = false; // renovado
+  }
+  saveAlertState();
 }
 
 function readCpuTick() {
@@ -1756,10 +1834,21 @@ const HEARTBEAT_EVAL_MS = 60000;
 function setHeartbeatStatus(site, result, ts) {
   status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id, paused: !!site.paused, maintenance: !!site.maintenance };
 }
-function recordHeartbeat(site, result, ts) {
+const fmtBytesEs = n => { const units = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; } return `${n.toLocaleString('es', { maximumFractionDigits: 1 })} ${units[i]}`; };
+// Una copia de menos de la mitad de lo habitual suele ser una copia rota
+function tooSmall(site, size) {
+  if (!site.sizeAlert) return null;
+  const sizes = (history[site.id] || []).filter(e => e.up && typeof e.size === 'number').slice(-10).map(e => e.size).sort((a, b) => a - b);
+  if (sizes.length < 3) return null;
+  const usual = sizes[Math.floor(sizes.length / 2)];
+  return size < usual / 2 ? `La copia pesa ${fmtBytesEs(size)}; lo habitual es ${fmtBytesEs(usual)}` : null;
+}
+
+function recordHeartbeat(site, result, ts, extra = {}) {
   if (!history[site.id]) history[site.id] = [];
   daily.record(dailyStats, site.id, dayOf(ts), result.up);
-  history[site.id].push({ ts, up: result.up, responseTime: null, ttfb: null, statusCode: null, error: result.error, bodySize: null, stack: null, ssl: null, redirects: null });
+  history[site.id].push({ ts, up: result.up, responseTime: null, ttfb: null, statusCode: null, error: result.error, bodySize: null, stack: null, ssl: null, redirects: null,
+    ...(typeof extra.size === 'number' ? { size: extra.size } : {}), ...(typeof extra.duration === 'number' ? { duration: extra.duration } : {}) });
   const maxH = loadConfig().maxHistory || 500;
   if (history[site.id].length > maxH) history[site.id] = history[site.id].slice(-maxH);
   markHistoryDirty();
@@ -1830,7 +1919,8 @@ async function runSiteCheck(site) {
     }
   }
   // Network cross-verification on down
-  if (!result.up && loadConfig().network?.enabled) {
+  // (con petición a medida no: los demás nodos harían una distinta)
+  if (!result.up && !current.request && loadConfig().network?.enabled) {
     netVerify.verifyWithNetwork(current.url).then(v => {
       if (v.consensus) {
         if (!diagCache[site.id]) diagCache[site.id] = {};
@@ -1891,6 +1981,8 @@ app.get('/api/status', (req, res) => {
   const { sites } = loadSites();
   const out = { ...status };
   sites.forEach(s => {
+    const domain = domainInfo(s);
+    if (domain && out[s.id]) out[s.id] = { ...out[s.id], domain };
     if (s.dependsOn && out[s.id]?.up === false && out[s.dependsOn]?.up === false) {
       out[s.id] = { ...out[s.id], blockedBy: sites.find(p => p.id === s.dependsOn)?.name };
     }
@@ -2009,8 +2101,14 @@ app.put('/api/sites/:id', (req, res) => {
   if (req.body.dependsOn && !validParent(data.sites, prev.id, req.body.dependsOn)) {
     return res.status(400).json({ error: 'Esa dependencia no existe o formaría un círculo' });
   }
+  if (req.body.request !== undefined) {
+    try { req.body.request = httpOpts.normalize(req.body.request); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
+  }
   const next = data.sites[idx] = { ...prev, ...req.body };
   if (!next.dependsOn) delete next.dependsOn;
+  if (!next.request) delete next.request;
+  if (next.checkDomain && (!prev.checkDomain || next.url !== prev.url)) setImmediate(() => checkDomains().catch(() => {}));
   if (willBeHb) hb.normalizeSite(next);
   saveSites(data);
   if (willBeHb) {
@@ -3171,12 +3269,19 @@ function heartbeatPing(req, res) {
   if (st !== 'ok' && st !== 'fail') return res.status(400).json({ error: 'status debe ser "ok" o "fail"' });
 
   const ts = Date.now();
-  hb.ping(site.id, { ok: st === 'ok', message: hb.cleanMessage(req.query.msg) }, ts);
+  const number = (v, max) => (/^\d+(\.\d+)?$/.test(String(v ?? '')) && Number(v) <= max ? Number(v) : null);
+  const size = number(req.query.size, 1e15), duration = number(req.query.duration, 1e7);
+  hb.ping(site.id, { ok: st === 'ok', message: hb.cleanMessage(req.query.msg), size, duration }, ts);
   const result = hb.evaluate(site, ts);
   setHeartbeatStatus(site, result, ts);
   res.json({ ok: true, status: st, ts });
   if (site.paused) return; // se guarda la señal, pero no cuenta ni avisa
-  recordHeartbeat(site, result, ts);
+  // Antes de anotar la de ahora: se compara con las anteriores
+  const small = st === 'ok' && size !== null ? tooSmall(site, size) : null;
+  recordHeartbeat(site, result, ts, { size, duration });
+  if (small && !isMuted(site) && !site.maintenance && !inMaintenanceWindow(site) && !loadConfig().maintenanceMode) {
+    notify(site, { up: true, detail: small }, 'size_warn', { title: `🟠 ${site.name}`, body: small });
+  }
   // Después de responder: un webhook lento no debe retener al script
   handleAlerts(site, result).catch(e => console.warn('[heartbeat] aviso fallido:', e.message));
 }
@@ -3381,6 +3486,8 @@ app.listen(PORT, () => {
   setTimeout(() => { beatWatchdog(true).catch(() => {}); checkReport(); }, 10000);
   setInterval(() => beatWatchdog().catch(() => {}), 30000);
   setInterval(checkReport, 60000);
+  setTimeout(() => checkDomains().catch(() => {}), 8000);
+  setInterval(() => checkDomains().catch(e => console.warn('[dominios]', e.message)), 3600000);
   refreshExternalTime();
   setInterval(refreshExternalTime, 5 * 60 * 1000); // refresca el offset NTP cada 5 min
 });

@@ -303,6 +303,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .setting-input{background:var(--bg);border:1px solid var(--border2);border-radius:6px;padding:5px 9px;color:var(--text);font-family:var(--mono);font-size:12px;width:110px;text-align:right;outline:none;transition:border-color .15s}
 .setting-input:focus{border-color:var(--accent)}
 .setting-input.full{width:100%;text-align:left;margin-top:4px}
+textarea.setting-input{resize:vertical;line-height:1.5}
 .setting-unit{font-size:10px;color:var(--muted);margin-left:4px;white-space:nowrap}
 .settings-save{width:100%;margin-top:16px;padding:10px;background:var(--accent);border:none;border-radius:8px;color:#fff;font-family:var(--mono);font-size:12px;font-weight:600;cursor:pointer;transition:.15s}
 .settings-save:hover{opacity:.85}
@@ -644,6 +645,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
         <span id="d-statusText" style="font-size:13px;font-weight:600"></span>
         <span id="d-code" style="font-size:10px;color:var(--muted)"></span>
       </div>
+      <div id="d-extra" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.7"></div>
     </div>
     <div class="d-actions">
       <button class="btn btn-sm" onclick="checkNowDetail()"><i class="ti ti-refresh"></i> Comprobar</button>
@@ -1450,6 +1452,32 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
         <div class="setting-row">
           <label for="e-ntfy-priority"><div class="setting-label">Prioridad de las caídas</div><div class="setting-sub">Solo para este servicio</div></label>
           <select class="setting-input" id="e-ntfy-priority" style="width:170px;text-align:left"><option value="">La de Ajustes</option><option value="5">Máxima (5)</option><option value="4">Alta (4)</option><option value="3">Normal (3)</option><option value="2">Baja (2)</option><option value="1">Mínima (1)</option></select>
+        </div>
+      </div>
+      <div class="settings-section" id="e-http-section">
+        <div class="settings-section-title collapsible collapsed" id="e-http-title" onclick="toggleSection(this)"><span>Petición HTTP a medida</span><i class="ti ti-chevron-down sec-chev"></i></div>
+        <div id="e-http-body" style="display:none">
+          <div style="display:grid;grid-template-columns:110px 1fr;gap:8px">
+            <div class="field"><label for="e-req-method">Método</label><select id="e-req-method" style="width:100%;padding:6px 10px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px"><option>GET</option><option>HEAD</option><option>POST</option></select></div>
+            <div class="field"><label for="e-req-codes">Códigos correctos</label><input id="e-req-codes" class="setting-input full" placeholder="Menor de 400 · p. ej. 200-299,401"></div>
+          </div>
+          <div class="field"><label for="e-req-headers">Cabeceras</label><textarea id="e-req-headers" class="setting-input full" rows="3" spellcheck="false" autocomplete="off" placeholder="Authorization: Bearer …&#10;X-Api-Key: …"></textarea></div>
+          <div class="field"><label for="e-req-body">Cuerpo (solo POST)</label><textarea id="e-req-body" class="setting-input full" rows="3" spellcheck="false" placeholder='{"ping": true}'></textarea></div>
+          <small style="color:var(--muted);font-size:12px">Las cabeceras y el cuerpo solo se envían a esta misma dirección, no a otras a las que redirija.</small>
+        </div>
+      </div>
+      <div class="settings-section" id="e-domain-section">
+        <div class="settings-section-title">Dominio</div>
+        <div class="setting-row">
+          <div><div class="setting-label">Avisar antes de que caduque</div><div class="setting-sub">Pregunta a rdap.org por el nombre del dominio. Algunos, como .es, no publican la fecha</div></div>
+          <label class="toggle"><input type="checkbox" id="e-domain"><span class="toggle-slider"></span></label>
+        </div>
+      </div>
+      <div class="settings-section" id="e-copy-section">
+        <div class="settings-section-title">Copias</div>
+        <div class="setting-row">
+          <div><div class="setting-label">Avisar si pesa mucho menos</div><div class="setting-sub">Menos de la mitad de lo habitual. Necesita que el ping envíe el tamaño. No lo actives en copias incrementales</div></div>
+          <label class="toggle"><input type="checkbox" id="e-size-alert"><span class="toggle-slider"></span></label>
         </div>
       </div>
       <div class="settings-section" id="e-cc-section">
@@ -2338,7 +2366,7 @@ function renderPingBox(site){
   if(!show)return;
   const u=pingUrl(site);
   document.getElementById('e-heartbeat-ping-url').textContent=u;
-  document.getElementById('e-heartbeat-example').textContent=`# Terminó bien\ncurl -fsS --retry 5 "${u}"\n# Falló, con mensaje\ncurl -fsS --retry 5 -G "${u}" -d status=fail --data-urlencode "msg=sin espacio"`;
+  document.getElementById('e-heartbeat-example').textContent=`# Terminó bien\ncurl -fsS --retry 5 "${u}"\n# Falló, con mensaje\ncurl -fsS --retry 5 -G "${u}" -d status=fail --data-urlencode "msg=sin espacio"\n# Con tamaño (bytes) y duración (segundos)\ncurl -fsS --retry 5 -G "${u}" -d size=$(wc -c < copia.tar.gz | tr -d ' ') -d duration=$SECONDS`;
 }
 async function rotatePingToken(id){
   if(!id||!confirm('¿Generar una URL nueva? La actual dejará de funcionar y tendrás que cambiarla en tus scripts.'))return;
@@ -2414,6 +2442,20 @@ async function checkNow(id,e){e.stopPropagation();await apiFetch(`/api/check/${i
 async function checkNowDetail(){if(!currentId)return;await apiFetch(`/api/check/${currentId}`,{method:'POST'});await fetchSiteData(currentId);renderDetail();}
 function toggleCollapse(id,show){const el=document.getElementById(id);if(el)el.style.display=show?'':'none';}
 function toggleSection(h){const c=h.nextElementSibling;if(!c)return;const open=c.style.display!=='none';c.style.display=open?'none':'';h.classList.toggle('collapsed',open);}
+const fmtSize1=n=>{const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return`${n.toLocaleString('es',{maximumFractionDigits:1})} ${u[i]}`;};
+const fmtDur=sec=>sec<60?`${Math.round(sec)} s`:sec<3600?`${Math.round(sec/60)} min`:`${(sec/3600).toLocaleString('es',{maximumFractionDigits:1})} h`;
+const runData=e=>[typeof e.size==='number'?fmtSize1(e.size):'',typeof e.duration==='number'?fmtDur(e.duration):''].filter(Boolean).join(' · ');
+// Dominio, dependencia y las últimas copias con sus datos
+function detailExtra(site,s,h){
+  const lines=[];
+  const d=s?.domain;
+  if(d)lines.push(d.daysLeft!=null?`<i class="ti ti-world-www"></i> ${esc(d.name)} caduca en <b style="color:${d.daysLeft<=30?'var(--warn)':'var(--text)'}">${d.daysLeft} días</b> (${new Date(d.expiry).toLocaleDateString('es')})`:`<i class="ti ti-world-www"></i> ${esc(d.name)}: ${d.error?esc(d.error):'consultando…'}`);
+  const parent=sites.find(x=>x.id===site.dependsOn);
+  if(parent)lines.push(`<i class="ti ti-link"></i> Depende de ${esc(parent.name)}`);
+  const runs=isHeartbeat(site)?h.filter(e=>runData(e)).slice(-5).reverse():[];
+  if(runs.length)lines.push('Últimas copias: '+runs.map(e=>`<span class="tag" title="${fmtDate(e.ts)}">${runData(e)}</span>`).join(' '));
+  return lines.join('<br>');
+}
 const isMuted=site=>site.mutedUntil>Date.now();
 const untilText=ts=>new Date(ts).toLocaleString('es',ts-Date.now()<86400000?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 function fillMute(site){
@@ -2748,7 +2790,7 @@ function hbSummary(site,s){
   const every=`cada ${fmtSpan(site.checkInterval||86400)}`;
   if(s?.up===false&&s.error)return esc(s.error);
   if(s?.pending)return`${every} · esperando ${s.lastPing?'el próximo':'el primer'} ping`;
-  return every+(s?.message?` · ${esc(s.message)}`:'');
+  return every+(runData(s||{})?` · ${runData(s)}`:'')+(s?.message?` · ${esc(s.message)}`:'');
 }
 // Móvil: estado, tiempo y uptime en una línea, y las acciones tras «⋯»
 let openRow=null;
@@ -2782,6 +2824,7 @@ function renderSiteRow(site){
   const siteTags=(site.tags||[]).map(t=>`<span class="tag tag-user">${esc(t)}</span>`).join('');
   const blockedTag=s?.blockedBy?`<span class="tag" title="No avisa: depende de un servicio caído"><i class="ti ti-link"></i> por ${esc(s.blockedBy)}</span>`:'';
   const muteTag=isMuted(site)?`<span class="tag"><i class="ti ti-bell-off"></i> hasta ${untilText(site.mutedUntil)}</span>`:'';
+  const domainTag=s?.domain?.daysLeft<=30?`<span class="tag ${s.domain.daysLeft<=7?'ssl-bad':'ssl-warn'}">Dominio ${s.domain.daysLeft}d</span>`:'';
   const pausedTag=isPaused?'<span class="tag paused-tag"><i class="ti ti-player-pause"></i> Pausado</span>':'';
   const isMaint=site.maintenance||s?.maintenance;
   const maintTag=isMaint?'<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)"><i class="ti ti-tool"></i> Mantenimiento</span>':'';
@@ -2812,7 +2855,7 @@ function renderSiteRow(site){
       </div>
       <div class="url">${isHb?hbSummary(site,s):esc(site.url)}</div>
       <div class="row-meta">${rowMeta(site,s,upPct)}</div>
-      <div class="tags">${blockedTag}${muteTag}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
+      <div class="tags">${blockedTag}${muteTag}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${domainTag}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
       ${sparkline(historyMap[site.id]||[])}
@@ -2877,6 +2920,13 @@ function editSite(id,e){
   document.getElementById('e-cc-enabled').checked=!!cc.enabled;
   document.getElementById('e-cc-text').value=cc.text||'';
   document.getElementById('e-cc-fields').style.display=cc.enabled?'block':'none';
+  const rq=site.request||{};
+  ['method','codes','headers','body'].forEach(k=>document.getElementById('e-req-'+k).value=rq[k]||(k==='method'?'GET':''));
+  // Abierta solo si ya hay algo puesto
+  document.getElementById('e-http-body').style.display=site.request?'':'none';
+  document.getElementById('e-http-title').classList.toggle('collapsed',!site.request);
+  document.getElementById('e-domain').checked=!!site.checkDomain;
+  document.getElementById('e-size-alert').checked=!!site.sizeAlert;
   // Maintenance tab
   document.getElementById('e-maint-general').checked=!!site.maintenance;
   renderMaintWindows();
@@ -2907,7 +2957,9 @@ function updateEditUrlHint(){
   else{lbl.textContent='URL';hint.textContent='';}
   const isHb=t==='heartbeat';
   toggleCollapse('eHbFields',isHb);
-  ['e-url-field','e-timeout-field','e-interval-section','e-cc-section'].forEach(id=>toggleCollapse(id,!isHb));
+  ['e-url-field','e-timeout-field','e-interval-section','e-cc-section','e-domain-section'].forEach(id=>toggleCollapse(id,!isHb));
+  toggleCollapse('e-http-section',t==='http');
+  toggleCollapse('e-copy-section',isHb);
   const site=sites.find(s=>s.id===_editId);
   renderPingBox(site);
   // Al pasar una tarea a otro tipo, su URL interna no sirve
@@ -3021,6 +3073,9 @@ async function saveEditSite(){
     },
     ntfyPriority:parseInt(document.getElementById('e-ntfy-priority').value)||null,
     dependsOn:document.getElementById('e-depends').value,
+    request:Object.fromEntries(['method','codes','headers','body'].map(k=>[k,document.getElementById('e-req-'+k).value])),
+    checkDomain:document.getElementById('e-domain').checked,
+    sizeAlert:document.getElementById('e-size-alert').checked,
     maintenanceWindows:_editMaintWindows,
     maintenance:document.getElementById('e-maint-general').checked,
     contentCheck:{
@@ -3028,6 +3083,7 @@ async function saveEditSite(){
       text:document.getElementById('e-cc-text').value.trim(),
     },
   };
+  if(payload.type!=='http')payload.request=null;
   if(payload.type==='heartbeat'){
     delete payload.url;delete payload.contentCheck;
     payload.checkInterval=getSpan('eEvery');payload.graceSeconds=getSpan('eGrace');
@@ -3085,6 +3141,8 @@ function renderDetail(){
   document.getElementById('d-statusText').style.color=isPaused?'var(--muted)':isMaint?'var(--warn)':isDeg?'var(--warn)':s?.up?'var(--up)':s?.up===false?'var(--down)':'var(--muted)';
   document.getElementById('d-code').textContent=s?.protocolWarning?`⚠ ${s.protocolWarning}`:s?.statusCode?`HTTP ${s.statusCode}`:s?.error||(isHb?(s?.lastPing?`Último ping ${timeAgo(s.lastPing)}${s.message?' · '+s.message:''}`:'Esperando el primer ping'):'');
   document.getElementById('d-code').style.color=s?.protocolWarning?'var(--warn)':'';
+
+  document.getElementById('d-extra').innerHTML=detailExtra(site,s,h);
 
   document.getElementById('d-uptimeRow').innerHTML=`
     <div class="sb"><div class="lbl">Uptime 24h</div><div class="val ${uptimeCls(st?.uptime24h)}">${fmtPct(st?.uptime24h)}</div></div>

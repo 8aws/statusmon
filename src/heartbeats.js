@@ -72,6 +72,7 @@ function evaluate(site, now = Date.now()) {
   const base = {
     responseTime: null, ttfb: null, statusCode: null, bodySize: null, stack: null, ssl: null,
     checkType: 'heartbeat', lastPing: r.lastPing || null, message: r.message || null,
+    size: r.size ?? null, duration: r.duration ?? null,
     pending: false, error: null,
   };
 
@@ -100,10 +101,12 @@ function evaluate(site, now = Date.now()) {
   return { ...base, up: false, error };
 }
 
-function ping(id, { ok, message }, now = Date.now()) {
+function ping(id, { ok, message, size = null, duration = null }, now = Date.now()) {
   const r = rec(id);
   r.lastPing = now;
   r.message = message || null;
+  r.size = size;
+  r.duration = duration;
   if (ok) {
     r.lastOk = now;
     delete r.fail; delete r.downSince; delete r.graceUntil;
