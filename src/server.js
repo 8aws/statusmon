@@ -69,7 +69,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const netCrypto = require('./network/crypto');
 const netPeers = require('./network/peers');
-const netBootstrap = require('./network/bootstrap');
+const netSelf = require('./network/self');
 const netHeartbeat = require('./network/heartbeat');
 const hb = require('./heartbeats');
 const netVerify = require('./network/verify');
@@ -90,6 +90,11 @@ const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
 const BACKUPS_DIR   = process.env.BACKUPS_DIR || path.join(DATA_DIR, 'backups');
 const FAVICONS_DIR  = path.join(DATA_DIR, 'favicons');
 const RELEASES_DIR  = path.join(DATA_DIR, 'releases');
+// ZIPs de versiones. Desde la v6 se llamarán statusverse-…: se aceptan los dos
+// nombres para que esta versión sepa actualizarse a ella.
+const isReleaseZip = f => /^status(mon|verse)-.+\.zip$/i.test(f);
+const releaseZipVersion = f => f.replace(/^status(mon|verse)-v?/i, '').replace(/\.zip$/i, '');
+const byVersionDesc = (a, b) => b.localeCompare(a, undefined, { numeric: true });
 
 // ─── Crash-safe writes ────────────────────────────────────────────
 // fs.writeFileSync truncates-in-place with no fsync: on a power loss the
@@ -167,7 +172,7 @@ fs.mkdirSync(RELEASES_DIR, { recursive: true });
   if (!fs.existsSync(oldDir)) return;
   try {
     fs.readdirSync(oldDir)
-      .filter(f => f.endsWith('.zip') && f.startsWith('statusmon-'))
+      .filter(isReleaseZip)
       .forEach(f => {
         const dest = path.join(RELEASES_DIR, f);
         if (!fs.existsSync(dest)) {
@@ -238,20 +243,21 @@ async function autoDetectContinent() {
 }
 
 // ─── Network init (runs after DATA_DIR is ready) ──────────────────
+// Lo que este nodo cuenta de sí mismo a la red: solo números
+function networkSelfStats() {
+  const sites = loadSites().sites || [];
+  const checked = sites.filter(s => !s.paused && status[s.id] && !status[s.id].pending);
+  return {
+    sitesMonitored: sites.length,
+    uptimePct: checked.length ? Math.round(checked.filter(s => status[s.id].up).length / checked.length * 100) : null,
+  };
+}
+
 function initNetwork() {
-  const cfg = loadConfig();
-  if (!cfg.network?.enabled) return;
+  if (!loadConfig().network?.enabled) return;
+  netSelf.init({ config: loadConfig, stats: networkSelfStats, version: APP_VERSION });
   netCrypto.loadOrCreateKeypair(DATA_DIR);
   netPeers.init(DATA_DIR, loadConfig);
-  const nodeUrl = cfg.network?.nodeUrl || '';
-  netBootstrap.init(loadConfig, nodeUrl);
-  netHeartbeat.init(loadConfig, nodeUrl);
-  // Bootstrap discovery
-  netBootstrap.bootstrap().then(n => {
-    if (n > 0) console.log(`Network: discovered ${n} peers`);
-    if (nodeUrl) netBootstrap.registerWithAllBootstraps();
-  });
-  // Start heartbeat
   netHeartbeat.start();
   console.log(`Network node ID: ${netCrypto.getNodeId()}`);
 }
@@ -1491,8 +1497,12 @@ app.put('/api/config', (req, res) => {
   if (req.body.network !== undefined) {
     const wasEnabled = current.network?.enabled;
     const nowEnabled = updated.network?.enabled;
+    const { nodeUrl, isBootstrap, extraBootstraps } = updated.network || {};
+    const changed = JSON.stringify([nodeUrl, isBootstrap, extraBootstraps])
+      !== JSON.stringify([current.network?.nodeUrl, current.network?.isBootstrap, current.network?.extraBootstraps]);
     if (nowEnabled && !wasEnabled) initNetwork();
     else if (!nowEnabled && wasEnabled) netHeartbeat.stop();
+    else if (nowEnabled && changed) netHeartbeat.start(); // darse a conocer con los datos nuevos
   }
   res.json({ ok: true, config: updated });
 });
@@ -1805,9 +1815,9 @@ function downloadToFile(url, dest, _redirects) {
 function inspectUpdateZip(zipPath) {
   try {
     const listing = execSync(`unzip -l "${zipPath}"`, { timeout: 10000, encoding: 'utf8' });
-    const rootMatch = listing.match(/\s(statusmon-v[\d.+]+)\//);
+    const rootMatch = listing.match(/\s(status(?:mon|verse)-v[\d.+]+)\//i);
     const rootDir = rootMatch ? rootMatch[1] : null;
-    let version = rootDir ? rootDir.replace('statusmon-v', '') : 'desconocida';
+    let version = rootDir ? rootDir.replace(/^status(mon|verse)-v/i, '') : 'desconocida';
     try {
       const pkgPath = rootDir ? `${rootDir}/package.json` : 'package.json';
       const pkgRaw = execSync(`unzip -p "${zipPath}" "${pkgPath}"`, { timeout: 5000, encoding: 'utf8' });
@@ -1945,10 +1955,11 @@ app.delete('/api/update/pending', requireAuth, (req, res) => {
 app.get('/api/network/map', (req, res) => {
   const cfg = loadConfig();
   const { getAllPeers, getActivePeers } = require('./network/peers');
-  const { getNodeId, getPublicKeyB64 } = require('./network/crypto');
+  const { getNodeId } = require('./network/crypto');
 
-  const activePeers = getActivePeers();
-  const allPeers = getAllPeers();
+  const enabled = cfg.network?.enabled || false;
+  const activePeers = enabled ? getActivePeers() : [];
+  const allPeers = enabled ? getAllPeers() : [];
 
   // Build node list — only public info
   const nodes = activePeers
@@ -1959,26 +1970,20 @@ app.get('/api/network/map', (req, res) => {
       version: p.version || '?',
       continent: p.continent || 'EU',
       sitesMonitored: p.sitesMonitored || 0,
-      uptimePct: p.uptimePct || null,
+      uptimePct: p.uptimePct ?? null,
       isBootstrap: p.isBootstrap || false,
       reputation: Math.round((p.reputation || 0) * 100),
       lastSeen: p.lastSeen,
     }));
 
   // Add self
-  const selfSites = loadSites().sites || [];
-  const selfUptime = selfSites.length > 0
-    ? Math.round(Object.values(status).filter(s=>s.up).length / Math.max(selfSites.length,1) * 100)
-    : null;
-
-  const selfIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || '';
+  const selfStats = networkSelfStats();
   nodes.unshift({
     nodeId: (getNodeId() || '').slice(0, 8),
     url: cfg.network?.nodeUrl || null,
     version: APP_VERSION,
     continent: cfg.network?.continent || 'EU',
-    sitesMonitored: selfSites.length,
-    uptimePct: selfUptime,
+    ...selfStats,
     isBootstrap: cfg.network?.isBootstrap || false,
     reputation: 100,
     lastSeen: Date.now(),
@@ -1997,6 +2002,7 @@ app.get('/api/network/map', (req, res) => {
   const avgUptime = uptimes.length ? Math.round(uptimes.reduce((a,b)=>a+b,0)/uptimes.length) : null;
 
   res.json({
+    enabled,
     nodes,
     totalNodes: nodes.length,
     totalPeers: allPeers.length,
@@ -2492,7 +2498,7 @@ app.get('/api/diagnose/:id', (req, res) => {
 });
 
 // Network routes (peer API + bootstrap endpoints)
-registerNetworkRoutes(app, loadConfig, (() => { const cfg = loadConfig(); return cfg.network?.nodeUrl || ''; })());
+registerNetworkRoutes(app, loadConfig);
 
 
 // ─── Badges SVG ───────────────────────────────────────────────────
@@ -2528,6 +2534,54 @@ app.get('/badge/:name', (req, res) => {
 });
 
 // ─── Releases ─────────────────────────────────────────────────────
+// Versiones publicadas en GitHub, consultadas como mucho una vez por hora. Así la
+// lista y el aviso de actualización no dependen de mantener releases.json al día.
+const RELEASES_API = 'https://api.github.com/repos/8aws/statusmon/releases?per_page=100';
+let publishedReleases = [], publishedCheckedAt = 0, publishedRequest = null;
+
+function fetchJson(url, redirects = 3) {
+  return new Promise((resolve, reject) => {
+    const r = https.get(url, { timeout: 5000, headers: { 'User-Agent': 'StatusMon', Accept: 'application/vnd.github+json' } }, res => {
+      // GitHub redirige si el repositorio cambia de nombre
+      if ([301, 302, 307, 308].includes(res.statusCode) && res.headers.location && redirects) {
+        res.resume();
+        return resolve(fetchJson(new URL(res.headers.location, url).href, redirects - 1));
+      }
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('error', reject);
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString())); } catch (e) { reject(e); }
+      });
+    });
+    r.on('error', reject);
+    r.on('timeout', () => r.destroy(new Error('Timeout')));
+  });
+}
+
+function getPublishedReleases() {
+  if (Date.now() < publishedCheckedAt) return Promise.resolve(publishedReleases);
+  publishedRequest = publishedRequest || fetchJson(RELEASES_API).then(list => {
+    publishedReleases = list.filter(r => !r.draft && !r.prerelease && /^v\d/.test(r.tag_name || '')).map(r => {
+      const zip = (r.assets || []).find(a => isReleaseZip(a.name));
+      return {
+        version: r.tag_name.slice(1),
+        date: (r.published_at || '').slice(0, 10),
+        title: r.name || r.tag_name,
+        changelog: r.html_url,
+        ...(zip ? { downloadUrl: zip.browser_download_url, size: zip.size } : {}),
+        available: !!zip,
+      };
+    });
+    publishedCheckedAt = Date.now() + 60 * 60 * 1000;
+  }).catch(e => {
+    publishedCheckedAt = Date.now() + 5 * 60 * 1000; // sin conexión: se queda lo último que se supo
+    console.warn('[releases] GitHub no disponible:', e.message);
+  }).then(() => { publishedRequest = null; return publishedReleases; });
+  return publishedRequest;
+}
+
 app.get('/api/releases', async (req, res) => {
   // RELEASES_DIR = DATA_DIR/releases/ — bind-mounted, persists across updates
   const releasesJson = path.join(__dirname, '../public/releases.json');
@@ -2536,10 +2590,9 @@ app.get('/api/releases', async (req, res) => {
   let scannedFiles = [];
   if (fs.existsSync(RELEASES_DIR)) {
     scannedFiles = fs.readdirSync(RELEASES_DIR)
-      .filter(f => f.endsWith('.zip') && f.startsWith('statusmon-'))
+      .filter(isReleaseZip)
       .map(f => {
-        const versionMatch = f.match(/statusmon-v([\d.+]+)\.zip/);
-        const version = versionMatch ? versionMatch[1] : f.replace('statusmon-','').replace('.zip','');
+        const version = releaseZipVersion(f);
         const stat = fs.statSync(path.join(RELEASES_DIR, f));
         return {
           version,
@@ -2553,38 +2606,20 @@ app.get('/api/releases', async (req, res) => {
   }
 
   // Merge with releases.json metadata (descriptions etc)
-  let metadata = { releases: [], remoteUrl: '' };
+  let metadata = { releases: [] };
   if (fs.existsSync(releasesJson)) {
     try { metadata = JSON.parse(fs.readFileSync(releasesJson, 'utf8')); } catch {}
   }
 
-  // Fetch remote releases server-side (no browser CORS/SSL issues)
-  let remoteReleases = [];
-  const remoteUrl = metadata.remoteUrl || '';
-  if (remoteUrl) {
-    try {
-      remoteReleases = await new Promise((resolve) => {
-        const mod = remoteUrl.startsWith('https') ? https : http;
-        const reqRemote = mod.get(remoteUrl, { timeout: 4000 }, r => {
-          if (r.statusCode !== 200) return resolve([]);
-          const chunks = [];
-          r.on('data', c => chunks.push(c));
-          r.on('end', () => {
-            try { resolve(JSON.parse(Buffer.concat(chunks).toString()).releases || []); }
-            catch { resolve([]); }
-          });
-        });
-        reqRemote.on('error', () => resolve([]));
-        reqRemote.on('timeout', () => { reqRemote.destroy(); resolve([]); });
-      });
-    } catch { remoteReleases = []; }
-  }
-
-  // Merge: local metadata + remote, scanned files take priority for download URLs
-  const allMeta = [...metadata.releases];
-  remoteReleases.forEach(r => {
-    if (!allMeta.find(m => m.version === r.version)) allMeta.push(r);
+  // Lo publicado manda en fecha y descarga; releases.json aporta título y descripción
+  const published = await getPublishedReleases();
+  const allMeta = (metadata.releases || []).map(m => {
+    const p = published.find(r => r.version === m.version);
+    // Una versión que aún no está publicada no tiene descarga que ofrecer
+    if (!p) return published.length ? { ...m, downloadUrl: undefined, changelog: undefined, available: false } : { ...m };
+    return { ...p, ...m, date: p.date, downloadUrl: p.downloadUrl || m.downloadUrl, size: p.size || m.size, available: p.available };
   });
+  published.forEach(r => { if (!allMeta.find(m => m.version === r.version)) allMeta.push({ ...r }); });
 
   // Ensure the currently running version is always present in the list
   if (!allMeta.find(m => m.version === APP_VERSION)) {
@@ -2620,8 +2655,8 @@ app.get('/api/releases', async (req, res) => {
     releases: merged,
     currentVersion: APP_VERSION,
     scannedFiles: scannedFiles.length,
-    source: remoteReleases.length ? 'merged' : 'local',
-    remoteUrl,
+    scannedSize: scannedFiles.reduce((a, f) => a + f.size, 0),
+    source: published.length ? 'merged' : 'local',
   });
 });
 
@@ -2631,7 +2666,10 @@ app.get('/api/about', (req, res) => {
   const { getAllPeers, getActivePeers } = require('./network/peers');
   let networkStats = { activePeers: 0, totalPeers: 0 };
   try {
-    networkStats = { activePeers: getActivePeers().length, totalPeers: getAllPeers().length };
+    if (cfg.network?.enabled) {
+      const active = getActivePeers().length;
+      networkStats = { nodes: active + 1, activePeers: active, totalPeers: getAllPeers().length }; // +1: este nodo
+    }
   } catch {}
   res.json({
     version: APP_VERSION,
@@ -2786,8 +2824,8 @@ app.use('/releases', require('express').static(RELEASES_DIR));
 app.get('/releases/latest', (req, res) => {
   try {
     const files = fs.readdirSync(RELEASES_DIR)
-      .filter(f => f.endsWith('.zip') && f.startsWith('statusmon-'))
-      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      .filter(isReleaseZip)
+      .sort((a, b) => byVersionDesc(releaseZipVersion(a), releaseZipVersion(b)));
     if (!files.length) return res.status(404).json({ error: 'No releases found' });
     res.redirect('/releases/' + files[0]);
   } catch {

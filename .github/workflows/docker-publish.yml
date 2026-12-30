@@ -92,6 +92,8 @@ jobs:
           body: |
             ## StatusMon v${{ steps.version.outputs.version }}
 
+            > StatusMon será **StatusVerse** a partir de la v6.0.
+
             ### Instalación rápida
 
             **Docker (cualquier servidor):**
@@ -99,6 +101,7 @@ jobs:
             docker run -d --name statusmon \
               -p 3000:3000 \
               -v /opt/statusmon/data:/data \
+              -v /opt/statusmon/backups:/backups \
               -v /proc:/host/proc:ro \
               --restart unless-stopped \
               espiralvex/statusmon:${{ steps.version.outputs.version }}

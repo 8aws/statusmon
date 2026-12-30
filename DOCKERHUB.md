@@ -1,5 +1,7 @@
 # StatusMon
 
+> **StatusMon becomes StatusVerse in v6.0.** Same project, new name.
+
 **Self-hosted uptime monitor.** Track response time, TTFB, SSL expiry and server stats without depending on any external service.
 
 No database · No registration · No telemetry · MIT license
@@ -18,6 +20,7 @@ docker run -d \
   --restart unless-stopped \
   -p 3000:3000 \
   -v /opt/statusmon/data:/data \
+  -v /opt/statusmon/backups:/backups \
   -v /proc:/host/proc:ro \
   espiralvex/statusmon:latest
 ```
@@ -41,6 +44,7 @@ services:
       - "3000:3000"
     volumes:
       - /opt/statusmon/data:/data
+      - /opt/statusmon/backups:/backups
       - /proc:/host/proc:ro
 ```
 
@@ -69,6 +73,7 @@ services:
         protocol: tcp
     volumes:
       - /root/AppData/statusMon:/data
+      - /root/AppData/statusMon-backups:/backups
       - /proc:/host/proc:ro
 
 x-casaos:

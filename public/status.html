@@ -227,7 +227,7 @@ footer a:hover{color:var(--text)}
 <div style="margin-top:48px;background:linear-gradient(135deg,rgba(108,99,255,.12),rgba(42,255,160,.08));border:1px solid rgba(108,99,255,.25);border-radius:14px;padding:28px 32px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap">
   <div>
     <div style="font-family:var(--sans);font-size:18px;font-weight:800;color:var(--text);margin-bottom:6px">¿Quieres tu propio StatusMon?</div>
-    <div style="font-size:12px;color:var(--muted);font-family:var(--mono)">Self-hosted · Gratuito · Sin límites · <span id="banner-nodes" style="color:var(--up)">–</span> instalaciones en la red</div>
+    <div style="font-size:12px;color:var(--muted);font-family:var(--mono)">Self-hosted · Gratuito · Sin límites · <a href="/network" id="banner-nodes" style="color:var(--up);text-decoration:none">únete a la red</a></div>
   </div>
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     <a href="/about" style="background:var(--accent);color:#fff;padding:10px 20px;border-radius:8px;font-family:var(--mono);font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap">Instalar gratis →</a>
@@ -236,7 +236,7 @@ footer a:hover{color:var(--text)}
 </div>
 
 <footer>
-    Monitorizado con <a href="https://github.com" target="_blank">StatusMon</a>
+    Monitorizado con <a href="/about">StatusMon</a> · pronto <a href="/about#statusverse">StatusVerse</a>
     · <a href="/admin">Panel de administración</a>
   </footer>
 </div>
@@ -623,8 +623,7 @@ setInterval(syncServerClock,60000);
 // Load community stats for banner
 fetch('/api/about').then(r=>r.json()).then(d=>{
   const el=document.getElementById('banner-nodes');
-  if(el&&d.networkStats?.totalPeers>0)el.textContent=d.networkStats.totalPeers+' instalaciones en la red';
-  else if(el)el.textContent='únete a la red';
+  if(el&&d.networkStats?.activePeers>0)el.textContent=d.networkStats.nodes+' instalaciones en la red';
 }).catch(()=>{});
 </script>
 </body>

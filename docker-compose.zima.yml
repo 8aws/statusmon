@@ -1,5 +1,5 @@
 # StatusMon — docker-compose para ZimaOS / ZimaBlade / ZimaBoard
-# Versión 5.6.8 — imagen Docker Hub, sin necesidad de compilación local
+# Imagen de Docker Hub, sin compilar nada. A partir de la v6, StatusVerse.
 #
 # INSTALACIÓN VÍA APP STORE (más fácil):
 #   App Store → ⊞ Custom Install → pegar este YAML → Submit

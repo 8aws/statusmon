@@ -1,7 +1,114 @@
 {
-  "source": "local",
-  "remoteUrl": "https://raw.githubusercontent.com/8aws/statusmon/main/public/releases.json",
   "releases": [
+    {
+      "version": "5.9.0",
+      "date": "2026-12-30",
+      "title": "La red funciona, tipos de servicio y menos datos en público",
+      "description": "Los nodos de la red se descubren y se comprueban entre sí. Icono y filtro por tipo de servicio, prioridad de ntfy y correcciones de seguridad.",
+      "highlights": [
+        "Red entre instancias reparada y con identidad firmada",
+        "Icono y filtro por webs y tareas",
+        "Prioridad de ntfy elegible",
+        "Las tareas nuevas nacen ocultas en la página pública"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.9.0/statusmon-v5.9.0.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.9.0"
+    },
+    {
+      "version": "5.8.1",
+      "date": "2026-12-29",
+      "title": "Tareas (heartbeat) y ntfy nativo",
+      "description": "Vigila copias, cron y scripts: es la tarea la que avisa, y si no lo hace a tiempo salta la alerta. Ajustes reorganizados.",
+      "highlights": [
+        "Tareas con token secreto y margen",
+        "Avisos nativos de ntfy",
+        "Ajustes reorganizados en seis pestañas"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.8.1/statusmon-v5.8.1.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.8.1"
+    },
+    {
+      "version": "5.8.0",
+      "date": "2026-06-28",
+      "title": "Revisión de la interfaz",
+      "description": "Lista ordenable, grupos plegables, iconos unificados y tipografía más legible.",
+      "highlights": [
+        "Seis criterios de orden",
+        "Grupos de etiquetas plegables",
+        "Iconos Tabler en toda la app"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.8.0/statusmon-v5.8.0.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.8.0"
+    },
+    {
+      "version": "5.7.4",
+      "date": "2026-06-27",
+      "title": "Relojes sincronizados",
+      "description": "La página pública muestra la hora del servidor y el panel la compara con el navegador y con una referencia externa.",
+      "highlights": [
+        "Reloj del servidor en vivo",
+        "Indicador de desfase horario"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.7.4/statusmon-v5.7.4.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.7.4"
+    },
+    {
+      "version": "5.7.3",
+      "date": "2026-06-17",
+      "title": "Una URL mal escrita ya no tumba la app",
+      "description": "Las URLs se normalizan y validan al guardar, y un sitio problemático no afecta al resto.",
+      "highlights": [
+        "Validación de URLs",
+        "Red de seguridad ante errores"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.7.3/statusmon-v5.7.3.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.7.3"
+    },
+    {
+      "version": "5.7.2",
+      "date": "2026-06-17",
+      "title": "Mantenimiento por sitio y reintento http/https",
+      "description": "Si un protocolo falla se prueba el otro, y cada sitio puede ponerse en mantenimiento indefinido.",
+      "highlights": [
+        "Reintento http ↔ https con aviso",
+        "Mantenimiento por sitio",
+        "Comprobación más ligera"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.7.2/statusmon-v5.7.2.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.7.2"
+    },
+    {
+      "version": "5.7.1",
+      "date": "2026-06-15",
+      "title": "Volcado de seguridad configurable",
+      "description": "El volcado periódico a disco se ajusta desde el panel.",
+      "highlights": [
+        "Volcado de seguridad en Ajustes"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.7.1/statusmon-v5.7.1.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.7.1"
+    },
+    {
+      "version": "5.7.0",
+      "date": "2026-06-15",
+      "title": "Datos a prueba de cortes de luz",
+      "description": "Escritura atómica, recuperación automática desde el último backup y backups en un volumen separado.",
+      "highlights": [
+        "Escritura atómica",
+        "Recuperación automática",
+        "Backups fuera del volumen de datos"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v5.7.0/statusmon-v5.7.0.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v5.7.0"
+    },
     {
       "version": "5.6.16",
       "date": "2026-06-09",

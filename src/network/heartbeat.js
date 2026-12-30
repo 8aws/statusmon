@@ -1,179 +1,131 @@
 /**
  * network/heartbeat.js
- * Send heartbeats to peers and detect offline nodes
- * Triggers emergency webhook via ntfy when a node goes offline
+ * Ciclo de la red: saludar a los nodos conocidos, descubrir otros nuevos y
+ * detectar los que dejan de responder.
+ *
+ * Un saludo lleva la tarjeta firmada de quien lo envía y recibe la del otro. A un
+ * nodo solo se le admite si la firma es válida y su URL responde con esa misma
+ * identidad: nadie puede apuntar direcciones ajenas ni inventadas.
  */
 
-const { getActivePeers, getPeer, recordPeerSuccess, recordPeerFailure, peerRequest, getVotingPeers } = require('./peers');
-const { getNodeId, getPublicKeyB64, signedMessage, decryptWebhook } = require('./crypto');
-const https = require('https');
-const http = require('http');
+const peers = require('./peers');
+const { verifyIdentity, getNodeId } = require('./crypto');
+const { selfInfo, selfUrl, network } = require('./self');
+const { seedUrls } = require('./bootstrap');
+const { cleanUrl, isPrivateUrl } = require('./address');
 
-const HEARTBEAT_INTERVAL = 5 * 60 * 1000; // 5 min
-const OFFLINE_THRESHOLD = 3; // missed heartbeats before considered offline
-const ALERT_COOLDOWN = 30 * 60 * 1000; // don't re-alert within 30 min
+const CYCLE_INTERVAL = 5 * 60 * 1000;
+const FIRST_RETRY = 30 * 1000;            // por si los demás aún estaban arrancando
+const REVERIFY_AFTER = 24 * 60 * 60 * 1000;
+const BATCH = 10;
+const MAX_NEW_PER_CYCLE = 20;
+const MAX_CALLBACKS = 20;                 // comprobaciones de URL simultáneas
 
-let _cfg = null;
-let _nodeUrl = null;
-let heartbeatTimer = null;
-const missedHeartbeats = {}; // { nodeId: count }
-const lastAlert = {}; // { nodeId: timestamp }
+let timer = null, retryTimer = null, running = false, callbacks = 0;
+let reach = null; // qué responden los demás sobre nuestra URL: { listed, reason }
 
-function init(configLoader, nodeUrl) {
-  _cfg = configLoader;
-  _nodeUrl = nodeUrl;
-}
-
-// ─── Send heartbeat to all active peers ───────────────────────────
-async function sendHeartbeats() {
-  const cfg = _cfg();
-  if (!cfg.network?.enabled) return;
-
-  const peers = getActivePeers();
-  const payload = signedMessage({
-    type: 'heartbeat',
-    nodeId: getNodeId(),
-    url: _nodeUrl,
-    publicKey: getPublicKeyB64(),
-    version: '5.0.0',
-  });
-
-  for (const peer of peers) {
-    try {
-      const res = await peerRequest(peer.url, 'api/peer/heartbeat', {
-        method: 'POST',
-        body: payload,
-      });
-      if (res.status === 200) {
-        recordPeerSuccess(peer.nodeId);
-        missedHeartbeats[peer.nodeId] = 0;
-      } else {
-        handleMissedHeartbeat(peer);
-      }
-    } catch {
-      handleMissedHeartbeat(peer);
-    }
+async function inBatches(items, fn) {
+  for (let i = 0; i < items.length; i += BATCH) {
+    await Promise.all(items.slice(i, i + BATCH).map(x => fn(x).catch(() => null)));
   }
 }
 
-function handleMissedHeartbeat(peer) {
-  recordPeerFailure(peer.nodeId);
-  missedHeartbeats[peer.nodeId] = (missedHeartbeats[peer.nodeId] || 0) + 1;
-
-  if (missedHeartbeats[peer.nodeId] >= OFFLINE_THRESHOLD) {
-    checkAndAlertOfflinePeer(peer);
-  }
-}
-
-// ─── Detect offline peer and alert ────────────────────────────────
-async function checkAndAlertOfflinePeer(peer) {
-  // Cooldown check
-  if (lastAlert[peer.nodeId] && Date.now() - lastAlert[peer.nodeId] < ALERT_COOLDOWN) return;
-
-  // Verify consensus — ask other peers if they also see this node as offline
-  const votingPeers = getVotingPeers().filter(p => p.nodeId !== peer.nodeId);
-  if (votingPeers.length < 2) return; // need at least 2 other nodes to confirm
-
-  let offlineVotes = 0;
-  const samplePeers = votingPeers.slice(0, 4);
-
-  for (const vp of samplePeers) {
-    try {
-      const res = await peerRequest(vp.url, `api/peer/verify?url=${encodeURIComponent(peer.url + '/api/peer/info')}`);
-      if (res.status === 200 && res.body.reachable === false) offlineVotes++;
-    } catch {}
-  }
-
-  // Need majority consensus (>50% of asked peers agree it's offline)
-  if (offlineVotes < Math.ceil(samplePeers.length / 2)) return;
-
-  // Confirmed offline — trigger emergency webhook if configured
-  lastAlert[peer.nodeId] = Date.now();
-  missedHeartbeats[peer.nodeId] = 0; // reset to avoid spam
-
-  if (peer.encryptedWebhook) {
-    await sendEmergencyAlert(peer);
-  }
-}
-
-async function sendEmergencyAlert(peer) {
-  try {
-    // Decrypt the webhook URL using our secret key + peer's encrypted blob
-    const webhookUrl = decryptWebhook(peer.encryptedWebhook);
-    const minutesOffline = Math.round(HEARTBEAT_INTERVAL * OFFLINE_THRESHOLD / 60000);
-    const message = `⚠️ Tu nodo StatusMon en ${peer.url} lleva al menos ${minutesOffline} minutos offline. Verificado por consenso de nodos externos.`;
-
-    // Detect webhook type from URL
-    if (webhookUrl.includes('ntfy.sh')) {
-      await sendNtfy(webhookUrl, message);
-    } else if (webhookUrl.includes('discord.com/api/webhooks')) {
-      await sendDiscordWebhook(webhookUrl, message);
-    } else if (webhookUrl.includes('api.telegram.org')) {
-      // Telegram: url format = https://api.telegram.org/botTOKEN/sendMessage?chat_id=CHATID
-      await sendGenericWebhook(webhookUrl, { text: message });
-    } else {
-      await sendGenericWebhook(webhookUrl, {
-        event: 'node_offline',
-        nodeId: peer.nodeId,
-        url: peer.url,
-        message,
-        ts: Date.now(),
-      });
-    }
-    console.log(`Emergency alert sent for offline node: ${peer.nodeId}`);
-  } catch(e) {
-    console.warn(`Failed to send emergency alert for ${peer.nodeId}:`, e.message);
-  }
-}
-
-async function sendNtfy(url, message) {
-  return sendGenericPost(url, message, { 'Content-Type': 'text/plain' });
-}
-
-async function sendDiscordWebhook(url, message) {
-  return sendGenericPost(url, JSON.stringify({ content: message }), { 'Content-Type': 'application/json' });
-}
-
-async function sendGenericWebhook(url, body) {
-  return sendGenericPost(url, JSON.stringify(body), { 'Content-Type': 'application/json' });
-}
-
-function sendGenericPost(url, body, headers) {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    const lib = u.protocol === 'https:' ? https : http;
-    const bodyBuf = Buffer.from(body);
-    const req = lib.request({
-      hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80),
-      path: u.pathname + u.search, method: 'POST',
-      headers: { ...headers, 'Content-Length': bodyBuf.length },
-      timeout: 10000,
-    }, res => { res.resume(); resolve(res.statusCode); });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(new Error('Timeout')); });
-    req.write(bodyBuf); req.end();
-  });
-}
-
-// ─── Receive heartbeat from peer ──────────────────────────────────
-function receiveHeartbeat(payload) {
-  const { nodeId, url, publicKey, version } = payload;
-  if (!nodeId || !url) return false;
-  const { addOrUpdatePeer } = require('./peers');
-  addOrUpdatePeer({ nodeId, url, publicKey, version, lastHeartbeat: Date.now() });
-  missedHeartbeats[nodeId] = 0;
+// ─── Saludar ──────────────────────────────────────────────────────
+// true si el nodo respondió con una identidad válida
+async function hello(url, followed = false) {
+  const target = cleanUrl(url);
+  if (!target || target === selfUrl() || !peers.isAcceptableUrl(target)) return false;
+  const hideUrl = isPrivateUrl(selfUrl()) && !isPrivateUrl(target);
+  const res = await peers.peerRequest(target, 'api/peer/heartbeat', { method: 'POST', body: selfInfo({ hideUrl }) });
+  const info = res.status === 200 ? res.body?.info : null;
+  if (!info || !verifyIdentity(info) || info.nodeId === getNodeId()) return false;
+  if (selfUrl() && !hideUrl && (!reach || !reach.listed)) reach = { listed: res.body.listed === true, reason: res.body.reason || null };
+  const peer = peers.cleanPeer(info);
+  if (!peer) return true; // nodo pasivo: responde, pero no tiene URL que apuntar
+  // Entramos por otra dirección (p. ej. la IP local): se le apunta por la suya
+  if (peer.url !== target) return followed ? false : hello(peer.url, true);
+  peers.saveVerified(peer);
   return true;
 }
 
-// ─── Schedule ─────────────────────────────────────────────────────
+// ─── Recibir un saludo ────────────────────────────────────────────
+async function receiveHello(payload) {
+  if (!verifyIdentity(payload)) return { ok: false, listed: false, reason: 'bad_signature' };
+  if (payload.nodeId === getNodeId()) return { ok: true, listed: false, reason: 'self' };
+  if (!payload.url) return { ok: true, listed: false, reason: 'passive' };
+  const peer = peers.cleanPeer(payload);
+  if (!peer) return { ok: true, listed: false, reason: 'bad_url' };
+  if (!peers.isAcceptableUrl(peer.url)) return { ok: true, listed: false, reason: 'private_url' };
+
+  const known = peers.getPeer(peer.nodeId);
+  const trusted = known && known.url === peer.url && !known.offline && Date.now() - (known.verifiedAt || 0) < REVERIFY_AFTER;
+  if (trusted) {
+    peers.saveVerified(peer, known.verifiedAt);
+    return { ok: true, listed: true };
+  }
+  if (callbacks >= MAX_CALLBACKS) return { ok: true, listed: false, reason: 'busy' };
+  callbacks++;
+  try {
+    const res = await peers.peerRequest(peer.url, 'api/peer/info', { timeout: 5000 });
+    const info = res.status === 200 ? res.body : null;
+    if (!info || !verifyIdentity(info) || info.nodeId !== peer.nodeId || cleanUrl(info.url) !== peer.url) {
+      return { ok: true, listed: false, reason: 'unreachable' };
+    }
+    peers.saveVerified(peer);
+    return { ok: true, listed: true };
+  } catch {
+    return { ok: true, listed: false, reason: 'unreachable' };
+  } finally { callbacks--; }
+}
+
+// ─── Descubrir nodos preguntando a los que ya conocemos ───────────
+async function discover() {
+  const active = peers.getActivePeers();
+  const sources = [
+    ...active.filter(p => p.isBootstrap).slice(0, 3),
+    ...active.filter(p => !p.isBootstrap).sort(() => Math.random() - 0.5).slice(0, 3),
+  ];
+  const known = new Set([selfUrl(), ...peers.getAllPeers().map(p => p.url)]);
+  const found = new Set();
+  await inBatches(sources, async source => {
+    const res = await peers.peerRequest(source.url, 'api/peer/peers');
+    if (res.status !== 200 || !Array.isArray(res.body)) return;
+    res.body.slice(0, 500).forEach(p => {
+      const url = cleanUrl(p?.url);
+      if (url && !known.has(url)) found.add(url);
+    });
+  });
+  await inBatches([...found].slice(0, MAX_NEW_PER_CYCLE), url => hello(url));
+}
+
+async function cycle() {
+  if (running || !network().enabled) return;
+  running = true;
+  reach = null;
+  try {
+    const known = peers.getAllPeers();
+    const knownUrls = new Set(known.map(p => p.url));
+    await inBatches(known, async peer => {
+      const ok = await hello(peer.url).catch(() => false);
+      if (ok) peers.recordPeerSuccess(peer.nodeId); else peers.recordPeerMiss(peer.nodeId);
+    });
+    await inBatches(seedUrls().filter(u => !knownUrls.has(u)), url => hello(url));
+    await discover();
+    peers.pruneOld();
+  } finally { running = false; }
+}
+
+// ─── Programación ─────────────────────────────────────────────────
 function start() {
-  if (heartbeatTimer) clearInterval(heartbeatTimer);
-  heartbeatTimer = setInterval(sendHeartbeats, HEARTBEAT_INTERVAL);
-  sendHeartbeats(); // immediate first run
+  stop();
+  timer = setInterval(cycle, CYCLE_INTERVAL);
+  retryTimer = setTimeout(cycle, FIRST_RETRY);
+  cycle();
 }
 
 function stop() {
-  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+  clearInterval(timer); clearTimeout(retryTimer);
+  timer = retryTimer = null;
 }
 
-module.exports = { init, start, stop, receiveHeartbeat, sendEmergencyAlert };
+module.exports = { start, stop, receiveHello, getReach: () => reach };

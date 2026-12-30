@@ -5,7 +5,8 @@
  */
 
 const { getVotingPeers, peerRequest, recordPeerSuccess, recordPeerFailure } = require('./peers');
-const { getNodeId, signedMessage } = require('./crypto');
+const { getNodeId } = require('./crypto');
+const { isPrivateHost, publicLookup } = require('./address');
 const https = require('https');
 const http = require('http');
 
@@ -14,22 +15,17 @@ const MAX_PEERS_TO_ASK = 4;
 const MIN_PEERS_FOR_CONSENSUS = 2;
 
 // ─── SSRF guard ───────────────────────────────────────────────────
-// Only allow http/https to public IPs; block private/loopback ranges
-const PRIVATE_IP_RE = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|fc00:|fd)/i;
-
+// Solo http/https hacia direcciones públicas
 function isSafeVerifyUrl(urlStr) {
   try {
     const u = new URL(urlStr);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    const host = u.hostname;
-    if (!host || host === 'localhost') return false;
-    if (PRIVATE_IP_RE.test(host)) return false;
-    return true;
+    return /^https?:$/.test(u.protocol) && !isPrivateHost(u.hostname);
   } catch { return false; }
 }
 
 // ─── Ask peers to verify a URL ────────────────────────────────────
 async function verifyWithNetwork(url) {
+  if (!isSafeVerifyUrl(url)) return { consensus: null, reason: 'private_url', peers: [], votes: {} };
   const peers = getVotingPeers();
   if (peers.length < MIN_PEERS_FOR_CONSENSUS) {
     return { consensus: null, reason: 'insufficient_peers', peers: [], votes: {} };
@@ -85,7 +81,8 @@ async function verifyWithNetwork(url) {
 // ─── Verify a URL from THIS node (called by peers) ────────────────
 async function checkUrlReachable(url) {
   if (!isSafeVerifyUrl(url)) {
-    return { reachable: false, error: 'URL not allowed', latencyMs: 0, nodeId: getNodeId() };
+    // null, no false: no poder comprobarla no es un voto de «caído»
+    return { reachable: null, error: 'URL not allowed', latencyMs: 0, nodeId: getNodeId() };
   }
   return new Promise(resolve => {
     const start = Date.now();
@@ -95,10 +92,11 @@ async function checkUrlReachable(url) {
       const req = lib.request({
         hostname: u.hostname,
         port: u.port || (u.protocol === 'https:' ? 443 : 80),
-        path: u.pathname || '/',
+        path: u.pathname + u.search,
         method: 'HEAD',
         timeout: VERIFY_TIMEOUT,
-        headers: { 'User-Agent': 'StatusMon-Network/5.0' },
+        headers: { 'User-Agent': 'StatusMon-Network/5.9' },
+        lookup: publicLookup,
         rejectUnauthorized: false,
       }, res => {
         res.resume();
@@ -110,7 +108,7 @@ async function checkUrlReachable(url) {
         });
       });
       req.on('timeout', () => { req.destroy(); resolve({ reachable: false, error: 'Timeout', latencyMs: VERIFY_TIMEOUT, nodeId: getNodeId() }); });
-      req.on('error', e => resolve({ reachable: false, error: e.message, latencyMs: Date.now() - start, nodeId: getNodeId() }));
+      req.on('error', e => resolve({ reachable: e.code === 'EPRIVATE' ? null : false, error: e.message, latencyMs: Date.now() - start, nodeId: getNodeId() }));
       req.end();
     } catch(e) {
       resolve({ reachable: false, error: e.message, latencyMs: 0, nodeId: getNodeId() });

@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#080b14">
-<meta name="description" content="StatusMon Network — red colaborativa de monitorización distribuida">
-<title>StatusMon · Red Global</title>
+<meta name="description" content="Red StatusVerse, de StatusMon — red colaborativa de monitorización distribuida">
+<title>Red StatusVerse · StatusMon</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
@@ -119,7 +119,7 @@ footer a:hover{color:var(--pulse)}
   .counters{grid-template-columns:repeat(2,1fr)}
   .continent-bars{grid-template-columns:repeat(3,1fr)}
   .node-card{grid-template-columns:8px 1fr 60px 60px;gap:8px}
-  .node-card .node-metric:nth-child(5){display:none}
+  .node-card .node-metric:nth-child(5),.node-card .node-time,.node-card-header{display:none}
 }
 </style>
 </head>
@@ -135,7 +135,7 @@ footer a:hover{color:var(--pulse)}
         <circle cx="7" cy="6.5" r="1.1" fill="white"/>
       </svg>
     </div>
-    <div><div class="nav-title">StatusMon</div><span class="nav-sub">Red global</span></div>
+    <div><div class="nav-title">StatusMon</div><span class="nav-sub">Red StatusVerse</span></div>
   </a>
   <div class="nav-links">
     <a class="nav-link" href="/status">Estado</a>
@@ -146,9 +146,9 @@ footer a:hover{color:var(--pulse)}
 
 <!-- Hero -->
 <div class="hero">
-  <div class="hero-label">Red colaborativa distribuida</div>
+  <div class="hero-label">Red StatusVerse</div>
   <h1>Monitorización<br><em>sin fronteras</em></h1>
-  <p class="hero-desc">Cada instalación de StatusMon forma parte de una red P2P de verificación cruzada. Los nodos se vigilan entre sí y alertan cuando uno cae.</p>
+  <p class="hero-desc">Cada instalación de StatusMon puede unirse a la red StatusVerse. Los nodos se descubren solos y comprueban desde fuera si un servicio está caído de verdad.</p>
   <div class="live-indicator"><div class="live-dot"></div><span id="last-update-text">Cargando…</span></div>
 </div>
 
@@ -166,8 +166,8 @@ footer a:hover{color:var(--pulse)}
   </div>
   <div class="counter">
     <div class="counter-val blue" id="c-uptime">–</div>
-    <div class="counter-lbl">Uptime medio</div>
-    <div class="counter-trend">de todos los sitios</div>
+    <div class="counter-lbl">Operativos ahora</div>
+    <div class="counter-trend">media de los nodos</div>
   </div>
   <div class="counter">
     <div class="counter-val" id="c-continents">–</div>
@@ -231,6 +231,9 @@ const CONTINENT_NAMES = {
   AS:'Asia', AF:'África', OC:'Oceanía'
 };
 
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
 function timeAgo(ts){
   const s=Math.round((Date.now()-ts)/1000);
   if(s<60)return`hace ${s}s`;
@@ -240,13 +243,13 @@ function timeAgo(ts){
 
 function renderCounters(data){
   document.getElementById('c-nodes').textContent = data.totalNodes || 0;
-  document.getElementById('c-nodes-sub').textContent = `${data.totalPeers||0} conocidos en total`;
+  document.getElementById('c-nodes-sub').textContent = data.enabled ? `${(data.totalPeers||0) + 1} conocidos en total` : 'red desactivada aquí';
   document.getElementById('c-sites').textContent = data.totalSites || 0;
   document.getElementById('c-uptime').textContent = data.avgUptime != null ? data.avgUptime+'%' : '–';
   const continentCount = Object.keys(data.continents||{}).length;
   document.getElementById('c-continents').textContent = continentCount;
   document.getElementById('c-continents-sub').textContent =
-    Object.values(CONTINENT_NAMES).filter((_,i)=>Object.keys(data.continents||{})[i]).slice(0,2).join(', ') || 'en todo el mundo';
+    Object.keys(data.continents||{}).map(c=>CONTINENT_NAMES[c]||c).slice(0,3).join(', ') || 'en todo el mundo';
   document.getElementById('last-update-text').textContent =
     'Actualizado ' + timeAgo(data.lastUpdate || Date.now());
   document.getElementById('footer-ts').textContent =
@@ -363,27 +366,27 @@ function renderMap(data){
   });
 
   document.getElementById('map-meta').textContent =
-    entries.length + ' continentes · ' + totalNodes + ' nodos';
+    plural(entries.length, 'continente', 'continentes') + ' · ' + plural(totalNodes, 'nodo', 'nodos');
 }
 
 function renderNodes(data){
   const nodes = (data.nodes || []).filter(n => n.url);
-  document.getElementById('nodes-meta').textContent = nodes.length + ' nodos con URL pública';
+  document.getElementById('nodes-meta').textContent = plural(nodes.length, 'nodo', 'nodos') + ' con URL pública';
 
   if(!nodes.length){
     document.getElementById('node-list').innerHTML =
-      '<div class="loading-msg">Sin nodos públicos detectados aún. Activa la red y configura una URL pública en ajustes.</div>';
+      `<div class="loading-msg">${data.enabled ? 'Aún no hay nodos con URL pública. Escribe la de este en Ajustes → Red.' : 'La red está desactivada en esta instalación. Actívala en Ajustes → Red.'}</div>`;
     return;
   }
 
   document.getElementById('node-list').innerHTML = nodes.map(n => {
     const upCls = n.uptimePct==null?'d':n.uptimePct>=99?'g':n.uptimePct>=95?'':'';
     const dotCls = n.isSelf ? 'self' : 'online';
-    return `<a class="node-card" href="${n.url}" target="_blank" rel="noopener">
+    return `<a class="node-card" href="${esc(n.url)}" target="_blank" rel="noopener">
       <div class="node-dot ${dotCls}"></div>
       <div class="node-info">
-        <div class="id">${n.nodeId}…</div>
-        <div class="url">${n.url}</div>
+        <div class="id">${n.nodeId ? esc(n.nodeId)+"…" : "–"}</div>
+        <div class="url">${esc(n.url)}</div>
         <div class="badges">
           ${n.isSelf?'<span class="badge self">este nodo</span>':''}
           ${n.isBootstrap?'<span class="badge bs">bootstrap</span>':''}
@@ -398,7 +401,7 @@ function renderNodes(data){
         <div class="lbl">uptime</div>
       </div>
       <div class="node-metric">
-        <div class="val" style="font-size:10px">${n.version||'–'}</div>
+        <div class="val" style="font-size:10px">${esc(n.version||'–')}</div>
         <div class="lbl">versión</div>
       </div>
       <div class="node-time">${timeAgo(n.lastSeen)}</div>

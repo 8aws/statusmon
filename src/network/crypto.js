@@ -1,11 +1,12 @@
 /**
  * network/crypto.js
- * ED25519 keypair identity + ECIES-style encryption for emergency webhooks
+ * Identidad del nodo (par de claves ED25519) y mensajes firmados
  * Uses tweetnacl — pure JS, no native compilation needed
  */
 
 const nacl = require('tweetnacl');
-const { encodeBase64, decodeBase64, encodeUTF8, decodeUTF8 } = require('tweetnacl-util');
+// Ojo: en tweetnacl-util, decodeUTF8 es texto → bytes (y encodeUTF8, al revés)
+const { encodeBase64, decodeBase64, decodeUTF8 } = require('tweetnacl-util');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -37,11 +38,14 @@ function loadOrCreateKeypair(dataDir) {
 function getKeypair() { return _keypair; }
 
 function getNodeId() {
-  if (!_keypair) return null;
-  return crypto.createHash('sha256')
-    .update(_keypair.publicKey)
-    .digest('hex')
-    .slice(0, 16);
+  return _keypair ? hashKey(_keypair.publicKey) : null;
+}
+
+const hashKey = key => crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+
+// El ID sale de la clave pública: así nadie puede usar el de otro nodo
+function nodeIdOf(publicKeyB64) {
+  try { return hashKey(decodeBase64(publicKeyB64)); } catch { return null; }
 }
 
 function getPublicKeyB64() {
@@ -52,62 +56,13 @@ function getPublicKeyB64() {
 // ─── Signing ──────────────────────────────────────────────────────
 function sign(message) {
   if (!_keypair) throw new Error('Keypair not loaded');
-  // Guarantee Uint8Array types — crucial when keypair comes from Buffer/File
-  const msgBytes = new Uint8Array(encodeUTF8(typeof message === 'string' ? message : JSON.stringify(message)));
-  const finalKey = new Uint8Array(_keypair.secretKey);
-  const sig = nacl.sign.detached(msgBytes, finalKey);
-  return encodeBase64(sig);
+  return encodeBase64(nacl.sign.detached(decodeUTF8(message), _keypair.secretKey));
 }
 
 function verify(message, signatureB64, publicKeyB64) {
   try {
-    const msgBytes = encodeUTF8(typeof message === 'string' ? message : JSON.stringify(message));
-    const sig = decodeBase64(signatureB64);
-    const pubKey = decodeBase64(publicKeyB64);
-    return nacl.sign.detached.verify(msgBytes, sig, pubKey);
+    return nacl.sign.detached.verify(decodeUTF8(message), decodeBase64(signatureB64), decodeBase64(publicKeyB64));
   } catch { return false; }
-}
-
-// ─── Webhook encryption (box = Curve25519 + XSalsa20-Poly1305) ───
-// Encrypt a webhook URL with recipient's public key
-// Only the recipient (with their secret key) can decrypt it
-function encryptWebhook(webhookUrl, recipientPublicKeyB64) {
-  try {
-    // Convert ED25519 public key to Curve25519 for box
-    const edPub = decodeBase64(recipientPublicKeyB64);
-    // Use a random ephemeral keypair for ECIES
-    const ephemeral = nacl.box.keyPair();
-    // Derive shared key: ephemeral_secret + recipient_pub
-    // We hash the ED25519 key to get a Curve25519-compatible key (simplified)
-    const recipientCurve = crypto.createHash('sha256').update(edPub).digest();
-    const nonce = nacl.randomBytes(nacl.box.nonceLength);
-    const msgBytes = encodeUTF8(webhookUrl);
-    const encrypted = nacl.box(msgBytes, nonce, recipientCurve, ephemeral.secretKey);
-    return {
-      ciphertext: encodeBase64(encrypted),
-      nonce: encodeBase64(nonce),
-      ephemeralPublicKey: encodeBase64(ephemeral.publicKey),
-    };
-  } catch(e) {
-    throw new Error('Encryption failed: ' + e.message);
-  }
-}
-
-// Decrypt webhook URL using our own secret key
-function decryptWebhook(encrypted) {
-  try {
-    if (!_keypair) throw new Error('Keypair not loaded');
-    const ciphertext = decodeBase64(encrypted.ciphertext);
-    const nonce = decodeBase64(encrypted.nonce);
-    const ephemeralPub = decodeBase64(encrypted.ephemeralPublicKey);
-    // Derive same shared key: our ED25519 pub → Curve25519
-    const ourCurve = crypto.createHash('sha256').update(_keypair.publicKey).digest();
-    const decrypted = nacl.box.open(ciphertext, nonce, ephemeralPub, ourCurve);
-    if (!decrypted) throw new Error('Decryption failed — invalid key or tampered data');
-    return decodeUTF8(decrypted);
-  } catch(e) {
-    throw new Error('Decryption failed: ' + e.message);
-  }
 }
 
 // ─── Signed peer message ──────────────────────────────────────────
@@ -117,15 +72,21 @@ function signedMessage(payload) {
   return msg;
 }
 
+const MAX_CLOCK_SKEW = 5 * 60 * 1000; // margen para relojes desajustados
+
 function verifyMessage(msg, senderPublicKeyB64) {
   const { sig, ...rest } = msg;
-  if (!sig) return false;
-  if (Math.abs(Date.now() - msg.ts) > 60000) return false; // replay protection: 60s window
+  if (typeof sig !== 'string' || !(Math.abs(Date.now() - msg.ts) <= MAX_CLOCK_SKEW)) return false;
   return verify(JSON.stringify(rest), sig, senderPublicKeyB64);
+}
+
+// Mensaje firmado por el dueño del nodeId que declara
+function verifyIdentity(msg) {
+  return !!msg && typeof msg === 'object' && typeof msg.publicKey === 'string'
+    && nodeIdOf(msg.publicKey) === msg.nodeId && verifyMessage(msg, msg.publicKey);
 }
 
 module.exports = {
   loadOrCreateKeypair, getKeypair, getNodeId, getPublicKeyB64,
-  sign, verify, signedMessage, verifyMessage,
-  encryptWebhook, decryptWebhook,
+  nodeIdOf, sign, verify, signedMessage, verifyMessage, verifyIdentity,
 };

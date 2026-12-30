@@ -1,5 +1,5 @@
 #!/bin/sh
-# StatusMon — script de instalación rápida v5.6
+# StatusMon (pronto StatusVerse) — script de instalación rápida
 #
 # Uso:
 #   sh install.sh                            → acceso directo en puerto 3000
@@ -32,7 +32,7 @@ done
 
 echo ""
 echo "  ╔═══════════════════════════════════════╗"
-echo "  ║   StatusMon v5.6 — Monitor de uptime  ║"
+echo "  ║     StatusMon — Monitor de uptime     ║"
 echo "  ╚═══════════════════════════════════════╝"
 echo ""
 
@@ -62,6 +62,8 @@ echo "${GREEN}✓ Directorio de datos listo${NC}"
 # ── Configurar docker-compose.yml ────────────────────────────────────
 # Reemplazar la ruta de datos y descomentar ports
 sed -i "s|/opt/statusmon/data:/data|${DATA_DIR}:/data|g" docker-compose.yml
+# Backups junto a los datos, en su propia carpeta
+sed -i "s|/opt/statusmon/backups:/backups|$(dirname "$DATA_DIR")/backups:/backups|g" docker-compose.yml
 
 # Descomentar la sección ports
 sed -i "s|# ports:|ports:|g" docker-compose.yml

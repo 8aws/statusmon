@@ -1,18 +1,17 @@
 #!/bin/sh
-# StatusMon — instalador para ZimaOS / ZimaBlade / ZimaBoard v5.6
-# Versión 5.6.7 — rutas ajustadas para ZimaOS 1.6.x
+# StatusMon (pronto StatusVerse) — instalador para ZimaOS / ZimaBlade / ZimaBoard
 #
 # Uso:
-#   sh install-zima.sh                    → datos en ~/AppData/statusMon, puerto auto
-#   sh install-zima.sh --port 3000        → puerto fijo (normalmente no necesario)
+#   sh install-zima.sh                    → datos en ~/AppData/statusMon, puerto 3000
+#   sh install-zima.sh --port 8080        → otro puerto
 #   sh install-zima.sh --data ~/otro/dir  → ruta de datos personalizada
 #
 # Pasos previos en ZimaOS:
-#   1. Descarga statusmon-v5.6.7.zip a tu ordenador
+#   1. Descarga el ZIP de la última versión a tu ordenador
 #   2. En ZimaOS Files sube el ZIP (p.ej. a ~/ o ~/DATA/)
 #   3. Clic derecho → Extract Here
 #   4. Abre el Terminal de ZimaOS y ejecuta:
-#        cd ~/statusmon-v5.6.7
+#        cd ~/statusmon-v*
 #        sh install-zima.sh
 
 set -e
@@ -20,7 +19,7 @@ set -e
 # ZimaOS 1.6.x almacena los datos de apps bajo ~/AppData/<AppName>/
 # (equivale a /root/AppData/statusMon en disco)
 DATA_DIR="${HOME}/AppData/statusMon"
-PORT=""          # vacío = usar WEBUI_PORT de ZimaOS (auto-asignado)
+PORT="3000"
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 RED='\033[0;31m'
@@ -38,14 +37,14 @@ done
 
 echo ""
 echo "  ╔══════════════════════════════════════════════╗"
-echo "  ║   StatusMon v5.6 — Instalador para ZimaOS   ║"
+echo "  ║   StatusMon — Instalador para ZimaOS         ║"
 echo "  ╚══════════════════════════════════════════════╝"
 echo ""
 
 # ── Verificar que estamos en el directorio correcto ───────────────────
 if [ ! -f "package.json" ] || [ ! -f "docker-compose.zima.yml" ]; then
   echo "${RED}✗ Ejecuta este script desde el directorio de StatusMon.${NC}"
-  echo "  Ejemplo: cd ~/statusmon-v5.6.7 && sh install-zima.sh"
+  echo "  Ejemplo: cd ~/statusmon-v* && sh install-zima.sh"
   exit 1
 fi
 
@@ -69,24 +68,10 @@ echo "${GREEN}✓ Directorio de datos listo${NC}"
 # ── Preparar docker-compose local ────────────────────────────────────
 cp docker-compose.zima.yml docker-compose.zima.local.yml
 
-# Sustituir $HOME por la ruta absoluta real (docker compose no expande $HOME en todos los sistemas)
-REAL_HOME="${HOME}"
-sed -i "s|\\\$HOME/AppData/statusMon|${REAL_HOME}/AppData/statusMon|g" docker-compose.zima.local.yml
-
-# Si se especificó --data con ruta diferente, sobreescribir
-if [ "$DATA_DIR" != "${REAL_HOME}/AppData/statusMon" ]; then
-  sed -i "s|${REAL_HOME}/AppData/statusMon:/data|${DATA_DIR}:/data|g" docker-compose.zima.local.yml
-  echo "${GREEN}✓ Ruta de datos configurada: ${DATA_DIR}${NC}"
-fi
-
-# Puerto
-if [ -n "$PORT" ]; then
-  sed -i "s|\${WEBUI_PORT:-3000}|${PORT}|g" docker-compose.zima.local.yml
-  echo "${GREEN}✓ Puerto configurado: ${PORT}${NC}"
-else
-  sed -i 's|"${WEBUI_PORT:-3000}"|"3000"|g' docker-compose.zima.local.yml
-  PORT="3000"
-fi
+sed -i "s|/root/AppData/statusMon-backups:/backups|${DATA_DIR}-backups:/backups|" docker-compose.zima.local.yml
+sed -i "s|/root/AppData/statusMon:/data|${DATA_DIR}:/data|" docker-compose.zima.local.yml
+sed -i "s|published: \"3000\"|published: \"${PORT}\"|; s|port_map: \"3000\"|port_map: \"${PORT}\"|" docker-compose.zima.local.yml
+echo "${GREEN}✓ Puerto ${PORT}, datos en ${DATA_DIR}${NC}"
 
 # ── Descargar imagen y arrancar ──────────────────────────────────────
 echo ""

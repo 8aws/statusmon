@@ -4,119 +4,54 @@
  * All /api/peer/* and /statusmon/* endpoints
  */
 
-const { getNodeId, getPublicKeyB64, verifyMessage } = require('./crypto');
-const { getAllPeers, getActivePeers, addOrUpdatePeer } = require('./peers');
-const { getPublicPeerList, handleRegistration } = require('./bootstrap');
-const { receiveHeartbeat } = require('./heartbeat');
+const { getNodeId, getPublicKeyB64 } = require('./crypto');
+const { getAllPeers, getActivePeers, getPublicPeerList } = require('./peers');
+const { receiveHello, getReach } = require('./heartbeat');
 const { checkUrlReachable, verifyWithNetwork } = require('./verify');
-
-const APP_VERSION = '5.3.0';
+const { selfInfo, selfUrl, version } = require('./self');
 
 // ─── Simple in-memory rate limiter for peer endpoints ────────────
 // Keyed by IP: { count, resetAt }
-const _peerRateLimits = {};
 const PEER_RATE_WINDOW = 60 * 1000; // 1 min
-const PEER_RATE_MAX    = 20;        // max requests per window
 
-function peerRateLimit(req, res, next) {
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
-  const now = Date.now();
-  if (!_peerRateLimits[ip] || _peerRateLimits[ip].resetAt < now) {
-    _peerRateLimits[ip] = { count: 0, resetAt: now + PEER_RATE_WINDOW };
-  }
-  _peerRateLimits[ip].count++;
-  if (_peerRateLimits[ip].count > PEER_RATE_MAX) {
-    return res.status(429).json({ error: 'Too many requests' });
-  }
-  next();
+function rateLimit(max) {
+  const hits = {};
+  return (req, res, next) => {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now();
+    if (!hits[ip] || hits[ip].resetAt < now) {
+      Object.keys(hits).forEach(k => { if (hits[k].resetAt < now) delete hits[k]; });
+      hits[ip] = { count: 0, resetAt: now + PEER_RATE_WINDOW };
+    }
+    if (++hits[ip].count > max) return res.status(429).json({ error: 'Too many requests' });
+    next();
+  };
 }
+const verifyLimit = rateLimit(20);
+const helloLimit = rateLimit(60);
 
-// ─── Hostname validation for trace (no shell injection) ──────────
-const SAFE_HOSTNAME_RE = /^[a-zA-Z0-9.\-]{1,253}$/;
+module.exports = function registerNetworkRoutes(app, configLoader) {
+  const enabled = (req, res, next) => (configLoader().network?.enabled ? next() : res.status(503).json({ error: 'Network not enabled' }));
 
-module.exports = function registerNetworkRoutes(app, configLoader, nodeUrl) {
+  // ─── Tarjeta firmada de este nodo ──────────────────────────────
+  app.get('/api/peer/info', enabled, (req, res) => res.json(selfInfo()));
 
-  // ─── Public peer info ──────────────────────────────────────────
-  app.get('/api/peer/info', (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.enabled) return res.status(503).json({ error: 'Network not enabled' });
-    res.json({
-      nodeId: getNodeId(),
-      publicKey: getPublicKeyB64(),
-      url: nodeUrl,
-      version: APP_VERSION,
-      isBootstrap: cfg.network?.isBootstrap || false,
-      passive: !nodeUrl, // passive if no public URL
-      uptime: process.uptime(),
-    });
-  });
-
-  // ─── Peer list (gossip) ────────────────────────────────────────
-  app.get('/api/peer/peers', (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.enabled) return res.status(503).json({ error: 'Network not enabled' });
-    const peers = getActivePeers().map(p => ({
-      nodeId: p.nodeId,
-      url: p.url,
-      publicKey: p.publicKey,
-      isBootstrap: p.isBootstrap || false,
-      version: p.version,
-      reputation: Math.round((p.reputation || 0) * 100) / 100,
-    }));
-    res.json(peers);
-  });
+  // ─── Nodos que conocemos ───────────────────────────────────────
+  app.get('/api/peer/peers', enabled, (req, res) => res.json(getPublicPeerList()));
 
   // ─── Verify URL ────────────────────────────────────────────────
-  app.get('/api/peer/verify', peerRateLimit, async (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.enabled) return res.status(503).json({ error: 'Network not enabled' });
+  app.get('/api/peer/verify', enabled, verifyLimit, async (req, res) => {
     const { url } = req.query;
-    if (!url) return res.status(400).json({ error: 'url required' });
+    if (typeof url !== 'string' || !url) return res.status(400).json({ error: 'url required' });
     // checkUrlReachable has its own SSRF guard (isSafeVerifyUrl)
     const result = await checkUrlReachable(url);
     res.json(result);
   });
 
-  // ─── Traceroute ────────────────────────────────────────────────
-  app.post('/api/peer/trace', peerRateLimit, async (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.enabled) return res.status(503).json({ error: 'Network not enabled' });
-    const { url } = req.body;
-    if (!url) return res.status(400).json({ error: 'url required' });
-    let hostname;
-    try { hostname = new URL(url).hostname; } catch { return res.status(400).json({ error: 'Invalid URL' }); }
-    // Validate hostname against allowlist pattern to prevent shell injection
-    if (!SAFE_HOSTNAME_RE.test(hostname)) {
-      return res.status(400).json({ error: 'Invalid hostname' });
-    }
-    try {
-      const { execSync } = require('child_process');
-      const cmd = (() => {
-        try { execSync('which tracepath 2>/dev/null', { timeout: 1000 }); return `tracepath -n -m 15 ${hostname}`; } catch {}
-        try { execSync('which traceroute 2>/dev/null', { timeout: 1000 }); return `traceroute -n -m 15 -w 2 ${hostname}`; } catch {}
-        return null;
-      })();
-      if (!cmd) return res.json({ nodeId: getNodeId(), error: 'tracepath/traceroute not available', hops: [] });
-      const out = execSync(cmd, { timeout: 20000, encoding: 'utf8' });
-      const hops = out.split('\n').slice(1).filter(Boolean).map(line => {
-        const m = line.match(/^\s*(\d+).*?([\d.]+)\s+([\d.]+)\s*ms/);
-        return m ? { hop: parseInt(m[1]), ip: m[2], ms: parseFloat(m[3]) } : null;
-      }).filter(Boolean);
-      res.json({ nodeId: getNodeId(), hops, hostname });
-    } catch(e) {
-      res.json({ nodeId: getNodeId(), error: e.message.slice(0, 200), hops: [] });
-    }
-  });
-
-  // ─── Heartbeat receive ─────────────────────────────────────────
-  app.post('/api/peer/heartbeat', (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.enabled) return res.status(503).json({ error: 'Network not enabled' });
-    const payload = req.body;
-    if (!payload?.nodeId) return res.status(400).json({ error: 'Invalid payload' });
-    // Verify signature if we know this peer's public key
-    const ok = receiveHeartbeat(payload);
-    res.json({ ok, nodeId: getNodeId() });
+  // ─── Saludo de otro nodo ───────────────────────────────────────
+  app.post('/api/peer/heartbeat', enabled, helloLimit, async (req, res) => {
+    const result = await receiveHello(req.body);
+    res.status(result.ok ? 200 : 400).json({ ...result, nodeId: getNodeId(), info: selfInfo() });
   });
 
   // ─── Network-level verification (used by dashboard) ───────────
@@ -138,7 +73,8 @@ module.exports = function registerNetworkRoutes(app, configLoader, nodeUrl) {
       isBootstrap: cfg.network?.isBootstrap || false,
       nodeId: getNodeId(),
       publicKey: getPublicKeyB64(),
-      nodeUrl: cfg.network?.nodeUrl || null,
+      nodeUrl: selfUrl() || null,
+      reach: getReach(),
       activePeers: active.length,
       totalPeers: getAllPeers().length,
       peers: active.slice(0, 10).map(p => ({
@@ -152,30 +88,24 @@ module.exports = function registerNetworkRoutes(app, configLoader, nodeUrl) {
     });
   });
 
-  // ─── Bootstrap server endpoints (public, no auth) ─────────────
-  app.get('/statusmon/peers', (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.isBootstrap) return res.status(404).json({ error: 'Not a bootstrap server' });
-    res.json(getPublicPeerList());
-  });
-
-  app.post('/statusmon/peers/register', async (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.isBootstrap) return res.status(404).json({ error: 'Not a bootstrap server' });
-    const result = await handleRegistration(req.body);
-    if (result.error) return res.status(400).json(result);
-    res.json(result);
-  });
-
-  app.get('/statusmon/peers/health', (req, res) => {
-    const cfg = configLoader();
-    if (!cfg.network?.isBootstrap) return res.status(404).json({ error: 'Not a bootstrap server' });
-    res.json({
+  // ─── Modo bootstrap (público, sin contraseña) ─────────────────
+  // /statusverse/… es el nombre que usará la v6; se atienden los dos
+  const bootstrap = (req, res, next) => {
+    const net = configLoader().network;
+    return net?.enabled && net.isBootstrap ? next() : res.status(404).json({ error: 'Not a bootstrap server' });
+  };
+  for (const base of ['/statusmon', '/statusverse']) {
+    app.get(`${base}/peers`, bootstrap, (req, res) => res.json(getPublicPeerList()));
+    app.post(`${base}/peers/register`, bootstrap, helloLimit, async (req, res) => {
+      const result = await receiveHello(req.body);
+      res.status(result.listed ? 200 : 400).json(result);
+    });
+    app.get(`${base}/peers/health`, bootstrap, (req, res) => res.json({
       status: 'ok',
       nodeId: getNodeId(),
-      activePeers: getPublicPeerList().length,
+      activePeers: getActivePeers().length,
       uptime: process.uptime(),
-      version: APP_VERSION,
-    });
-  });
+      version: version(),
+    }));
+  }
 };

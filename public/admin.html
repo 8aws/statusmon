@@ -473,7 +473,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
     </div>
     <button class="btn-icon" onclick="openSettings()" title="Ajustes"><i class="ti ti-settings"></i></button>
     <a class="btn-icon" href="/status" target="_blank" title="Vista pública" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-external-link"></i></a>
-    <a class="btn-icon" href="/about" title="Acerca de StatusMon" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-help"></i></a>
+    <a class="btn-icon" href="/about" title="Acerca de StatusMon, pronto StatusVerse" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-help"></i></a>
     <span id="updateBadge" style="display:none;background:var(--warn2);border:1px solid var(--warn);color:var(--warn);padding:3px 9px;border-radius:10px;font-size:10px;font-family:var(--mono);cursor:pointer" onclick="quickUpdate()"></span>
     <button class="btn-icon" id="logoutBtn" onclick="logout()" title="Cerrar sesión" style="display:none"><i class="ti ti-logout"></i></button>
     <button class="btn" onclick="openModal()"><i class="ti ti-plus" style="vertical-align:-2px"></i> Añadir</button>
@@ -1057,11 +1057,11 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
       <div class="settings-section">
         <div class="settings-section-title">Participación en la red</div>
         <div class="setting-row">
-          <div><div class="setting-label">Activar red colaborativa</div><div class="setting-sub">Permite verificación cruzada y alertas de nodo offline</div></div>
+          <div><div class="setting-label">Unirse a la red StatusVerse</div><div class="setting-sub">Otras instalaciones comprueban desde fuera si un servicio tuyo está caído. Se publican tu URL, la región y cuántos servicios vigilas, no cuáles</div></div>
           <label class="toggle"><input type="checkbox" id="cfg-net-enabled"><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
-          <label for="cfg-net-url"><div class="setting-label">URL pública de este nodo</div><div class="setting-sub">Deja vacío si estás detrás de NAT (modo pasivo)</div></label>
+          <label for="cfg-net-url"><div class="setting-label">URL pública de este nodo</div><div class="setting-sub" id="net-url-sub">Vacía: usas la red sin aparecer en ella</div></label>
           <input class="setting-input" id="cfg-net-url" placeholder="https://status.tudominio.com" style="width:200px;text-align:left">
         </div>
         <div class="setting-row">
@@ -1079,12 +1079,16 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           <div><div class="setting-label">Modo bootstrap</div><div class="setting-sub">Sirve como servidor de descubrimiento para otros nodos</div></div>
           <label class="toggle"><input type="checkbox" id="cfg-net-bootstrap"><span class="toggle-slider"></span></label>
         </div>
+        <div class="field" style="margin-top:8px">
+          <div id="cfg-net-extra-lbl"><div class="setting-label">Otros puntos de entrada</div><div class="setting-sub">URLs de tus otras instalaciones en modo bootstrap, separadas por comas. Sirve para unirlas en una red local</div></div>
+          <input class="setting-input full" type="text" id="cfg-net-extra" aria-labelledby="cfg-net-extra-lbl" placeholder="http://192.168.1.20:3000" style="margin-top:6px">
+        </div>
       </div>
 
       <div class="settings-section">
         <div class="settings-section-title">Alerta de nodo offline</div>
         <div class="setting-row">
-          <div><div class="setting-label">Webhook de emergencia</div><div class="setting-sub">URL ntfy.sh, Discord o similar. Se cifra antes de compartir con peers.</div></div>
+          <div><div class="setting-label">Webhook de emergencia</div><div class="setting-sub"><i class="ti ti-alert-triangle"></i> Todavía no funciona: se guarda aquí, pero no se envía a otros nodos. Previsto para la v6</div></div>
         </div>
         <div class="field" style="margin-top:4px">
           <input class="setting-input full" type="text" id="cfg-net-webhook" placeholder="https://ntfy.sh/mi-canal-secreto">
@@ -1097,7 +1101,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
       </div>
 
       <div class="settings-section">
-        <div class="settings-section-title">Peers activos</div>
+        <div class="settings-section-title">Nodos conectados</div>
         <div id="net-peers">–</div>
       </div>
     </div>
@@ -1542,16 +1546,17 @@ async function openSettings(){
   document.getElementById('cfg-net-url').value=net.nodeUrl||'';
   document.getElementById('cfg-net-bootstrap').checked=net.isBootstrap||false;
   document.getElementById('cfg-net-webhook').value=net.emergencyWebhook||'';
+  document.getElementById('cfg-net-extra').value=(net.extraBootstraps||[]).join(', ');
   document.getElementById('cfg-net-continent').value=net.continent||'EU';
-  // Auto-detect public URL if not configured
+  // Sugerir la dirección actual, sin guardarla: puede ser una IP interna
   if(!net.nodeUrl){
     fetch('/api/detect-url',{headers:authHeaders()}).then(r=>r.json()).then(d=>{
-      if(d.detectedUrl){
-        const field=document.getElementById('cfg-net-url');
-        if(!field.value)field.value=d.detectedUrl;
-        field.style.color='var(--muted)';
-        field.title='URL detectada automáticamente. Edita si es incorrecta.';
-      }
+      const sub=document.getElementById('net-url-sub');
+      if(!d.detectedUrl||sub.querySelector('a'))return;
+      const a=document.createElement('a');
+      a.href='#';a.textContent='Usar '+d.detectedUrl;a.style.color='var(--accent)';
+      a.onclick=e=>{e.preventDefault();document.getElementById('cfg-net-url').value=d.detectedUrl;};
+      sub.append('. ',a);
     }).catch(()=>{});
   }
 }
@@ -1856,7 +1861,7 @@ async function saveSettings(){
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
     webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5},
     smtp:buildMailCfg(),
-    network:{enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),continent:document.getElementById('cfg-net-continent').value,extraBootstraps:serverCfg.network?.extraBootstraps||[]},
+    network:{...serverCfg.network,enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),continent:document.getElementById('cfg-net-continent').value,extraBootstraps:document.getElementById('cfg-net-extra').value.split(',').map(u=>u.trim()).filter(Boolean)},
     statusPage:{
       bg:spColor('bg'),
       text:spColor('text'),
@@ -3080,11 +3085,10 @@ async function loadSistemaTab(){
     try {
       const relRes = await apiFetch('/api/releases');
       const relData = await relRes.json();
-      const available = (relData.releases||[]).filter(r=>r.available);
-      const relSize = available.reduce((a,r)=>a+(r.size||0),0);
+      const relSize = relData.scannedSize||0;
       releasesInfo = `<div style="margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;margin-bottom:3px">
-          <span style="font-family:var(--mono);font-size:12px">releases/ (${available.length} ZIPs)</span>
+          <span style="font-family:var(--mono);font-size:12px">releases/ (${relData.scannedFiles||0} ZIPs)</span>
           <span style="font-size:12px;color:var(--muted)">${fmtSize(relSize)}</span>
         </div>
         <div style="height:4px;background:var(--faint);border-radius:2px;overflow:hidden">
@@ -3192,6 +3196,14 @@ async function compactHistory(){
 }
 
 // ─── Red tab ────────────────────────────────────────────────────────
+const NET_REASON={
+  unreachable:'Los demás nodos no pueden abrir tu URL pública: revisa la dirección, el proxy y el cortafuegos',
+  private_url:'Tu URL es una dirección interna y los nodos públicos no la aceptan',
+  bad_url:'Tu URL pública no es válida',
+  bad_signature:'Los demás nodos rechazan tu firma: comprueba que la hora del servidor es correcta',
+  insufficient_peers:'aún no hay dos nodos con antigüedad suficiente',
+  not_enough_responses:'no han respondido bastantes nodos',
+};
 async function loadRedTab(){
   try{
     const [sr,str]=await Promise.allSettled([apiFetch('/api/network/status'),fetch('/api/network/stats')]);
@@ -3208,16 +3220,17 @@ async function loadRedTab(){
       +'<div style="font-family:var(--mono);font-size:12px;color:var(--accent)">'+(d.nodeId||'–')+'</div></div>'
       +'<div style="background:var(--faint);padding:10px;border-radius:7px"><div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px">Modo</div>'
       +'<div style="font-size:12px;font-weight:600">'+(d.isBootstrap?'<i class="ti ti-world"></i> Bootstrap':'<i class="ti ti-user"></i> Nodo')+(d.nodeUrl?'':' · Pasivo')+'</div></div>'
-      +'<div style="background:var(--faint);padding:10px;border-radius:7px"><div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px">Peers activos</div>'
+      +'<div style="background:var(--faint);padding:10px;border-radius:7px"><div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px">Nodos conectados</div>'
       +'<div style="font-family:var(--sans);font-size:22px;font-weight:800;color:'+(d.activePeers>0?'var(--up)':'var(--muted)')+'">'+d.activePeers+'</div>'
       +'<div style="font-size:10px;color:var(--muted)">'+d.totalPeers+' conocidos en total</div></div>'
       +'<div style="background:var(--faint);padding:10px;border-radius:7px"><div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px">Bootstraps</div>'
       +'<div style="font-family:var(--sans);font-size:22px;font-weight:800">'+(stats.bootstrapNodes||0)+'</div>'
       +'<div style="font-size:10px;color:var(--muted)">servidores de descubrimiento</div></div>'
-      +'</div>'+(d.nodeUrl?'<div style="font-size:10px;color:var(--muted);margin-bottom:8px">URL: '+d.nodeUrl+'</div>':'');
+      +'</div>'+(d.nodeUrl?'<div style="font-size:10px;color:var(--muted);margin-bottom:8px">URL: '+esc(d.nodeUrl)+'</div>':'')
+      +(d.nodeUrl&&d.reach&&!d.reach.listed?'<div style="font-size:12px;color:var(--warn);margin-bottom:8px"><i class="ti ti-alert-triangle"></i> '+(NET_REASON[d.reach.reason]||'Los demás nodos no han podido comprobar tu URL')+'</div>':'');
     const peersEl=document.getElementById('net-peers');
     const peers=stats.topPeers||d.peers||[];
-    if(!peers.length){peersEl.innerHTML='<div style="font-size:12px;color:var(--muted)">Sin peers activos aún.</div>';return;}
+    if(!peers.length){peersEl.innerHTML='<div style="font-size:12px;color:var(--muted)">Ningún nodo conectado aún. La red se revisa cada 5 minutos.</div>';return;}
     peersEl.innerHTML='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr>'
       +'<th style="text-align:left;font-size:9px;color:var(--muted);text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--border)">Node ID</th>'
       +'<th style="text-align:left;font-size:9px;color:var(--muted);text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--border)">URL</th>'
@@ -3225,8 +3238,8 @@ async function loadRedTab(){
       +'<th style="text-align:right;font-size:9px;color:var(--muted);text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--border)">Visto</th>'
       +'</tr></thead><tbody>'
       +peers.map(p=>'<tr>'
-        +'<td style="padding:6px 8px;border-bottom:1px solid var(--faint);font-family:var(--mono);color:var(--accent)">'+p.nodeId.slice(0,12)+'…'+(p.isBootstrap?'<span style="margin-left:4px;font-size:9px;background:var(--accent2);color:var(--accent);padding:1px 4px;border-radius:3px">BS</span>':'')+'</td>'
-        +'<td style="padding:6px 8px;border-bottom:1px solid var(--faint);color:var(--muted);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(p.url||'–')+'</td>'
+        +'<td style="padding:6px 8px;border-bottom:1px solid var(--faint);font-family:var(--mono);color:var(--accent)">'+esc(p.nodeId.slice(0,12))+'…'+(p.isBootstrap?'<span style="margin-left:4px;font-size:9px;background:var(--accent2);color:var(--accent);padding:1px 4px;border-radius:3px">BS</span>':'')+'</td>'
+        +'<td style="padding:6px 8px;border-bottom:1px solid var(--faint);color:var(--muted);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(p.url||'–')+'</td>'
         +'<td style="padding:6px 8px;border-bottom:1px solid var(--faint);text-align:center;font-weight:600;color:'+(p.reputation>70?'var(--up)':p.reputation>40?'var(--text)':'var(--warn)')+'">'+p.reputation+'%</td>'
         +'<td style="padding:6px 8px;border-bottom:1px solid var(--faint);text-align:right;color:var(--muted)">'+timeAgo(p.lastSeen)+'</td>'
         +'</tr>').join('')
@@ -3245,7 +3258,8 @@ async function runNetworkVerify(url){
     const res=await apiFetch(`/api/network/verify/${currentId}`,{method:'POST',headers:authHeaders(),body:JSON.stringify({url})});
     const d=await res.json();
     if(d.error){el.innerHTML=`<div style="font-size:10px;color:var(--muted)">${d.error}</div>`;return;}
-    if(!d.consensus){el.innerHTML=`<div style="font-size:10px;color:var(--muted)">Insuficientes peers para consenso (${d.reason})</div>`;return;}
+    if(d.reason==='private_url'){el.style.display='none';return;} // la red no llega a direcciones internas
+    if(!d.consensus){el.innerHTML=`<div style="font-size:10px;color:var(--muted)">Sin confirmación externa: ${NET_REASON[d.reason]||d.reason}</div>`;return;}
     const col=d.consensus==='up'?'var(--up)':'var(--down)';
     el.innerHTML=`<div style="font-size:10px;color:var(--muted);margin-bottom:4px">VERIFICACIÓN EXTERNA</div>
       <div style="font-size:13px;font-weight:700;color:${col}">
@@ -3254,7 +3268,7 @@ async function runNetworkVerify(url){
       </div>
       <div style="font-size:10px;color:var(--muted);margin-top:4px">
         ${d.upVotes} nodo${d.upVotes!==1?'s':''} operativo · ${d.downVotes} nodo${d.downVotes!==1?'s':''} caído
-        · ${d.totalPeersResponded}/${d.totalPeersAsked} peers respondieron
+        · ${d.totalPeersResponded}/${d.totalPeersAsked} nodos respondieron
       </div>`;
   }catch{el.innerHTML='<div style="font-size:10px;color:var(--muted)">Red no disponible.</div>';}
 }
@@ -3448,7 +3462,7 @@ function quickUpdate(){
 }
 
 checkAuth();
-fetch('/api/version').then(r=>r.json()).then(d=>{const el=document.getElementById('headerVersion');if(el)el.textContent='v'+d.version+' · uptime · perf · analytics';}).catch(()=>{});
+fetch('/api/version').then(r=>r.json()).then(d=>{const el=document.getElementById('headerVersion');if(el)el.textContent='v'+d.version+' · pronto StatusVerse';}).catch(()=>{});
 loadAuthStatus();
 fetchAll().then(()=>{countdown=checkIntervalSec;scheduleNasRefresh(serverCfg.nasRefreshInterval||30);});
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#07080d">
 <meta name="description" content="StatusMon — Monitor de uptime self-hosted, descentralizado y de código abierto">
-<title>StatusMon — Monitor de uptime self-hosted</title>
+<title>StatusMon (pronto StatusVerse) — Monitor de uptime self-hosted</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;600&family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
@@ -122,6 +122,10 @@ footer a:hover{color:var(--text)}
 
 @media(max-width:700px){
   .features{grid-template-columns:1fr}
+  nav{flex-wrap:wrap;gap:12px}
+  .nav-links{flex-wrap:wrap}
+  .release-card{flex-direction:column;gap:8px}
+  .release-date{text-align:left}
   .stats-bar{grid-template-columns:1fr}
   .wizard-grid{grid-template-columns:1fr}
   .install-tabs{flex-direction:column}
@@ -141,7 +145,7 @@ footer a:hover{color:var(--text)}
         <circle cx="8" cy="7" r="1.2" fill="white"/>
       </svg>
     </div>
-    <h1>StatusMon</h1>
+    <h1>StatusMon<small style="display:block;font-family:var(--mono);font-size:9px;font-weight:400;color:var(--muted)">pronto StatusVerse</small></h1>
   </a>
   <div class="nav-links">
     <a class="nav-link" href="#install">Instalar</a>
@@ -155,7 +159,7 @@ footer a:hover{color:var(--text)}
 
 <!-- Hero -->
 <div class="hero">
-  <div class="hero-badge"><div class="hero-badge-dot"></div><span id="hero-version">v5.2.0</span> · Open Source · Self-hosted</div>
+  <div class="hero-badge"><div class="hero-badge-dot"></div><span id="hero-version">StatusMon</span> · Open Source · Self-hosted</div>
   <h2>Monitoriza tus servicios.<br><span>Sin depender de nadie.</span></h2>
   <p>StatusMon es un monitor de uptime y rendimiento que corres en tu propio servidor. Sin suscripciones, sin límites, sin que tus datos salgan de casa.</p>
   <div class="hero-actions">
@@ -168,7 +172,13 @@ footer a:hover{color:var(--text)}
 <div class="stats-bar" id="stats-bar">
   <div class="stat-item"><div class="val green" id="stat-nodes">–</div><div class="lbl">Nodos en la red</div></div>
   <div class="stat-item"><div class="val" id="stat-version">–</div><div class="lbl">Versión actual</div></div>
-  <div class="stat-item"><div class="val" id="stat-peers">–</div><div class="lbl">Peers activos</div></div>
+  <div class="stat-item"><div class="val" id="stat-peers">–</div><div class="lbl">Nodos conectados a este</div></div>
+</div>
+
+<!-- Cambio de nombre -->
+<div id="statusverse" class="wizard" style="text-align:center;border-color:var(--accent)">
+  <h3>StatusMon será StatusVerse</h3>
+  <p style="margin-bottom:0">A partir de la versión 6.0. Es el mismo proyecto, con un nombre que refleja lo que ya es: una red de monitores que se comprueban entre sí.</p>
 </div>
 
 <!-- Features -->
@@ -192,7 +202,7 @@ footer a:hover{color:var(--text)}
   <div class="feature">
     <div class="feature-icon"><i class="ti ti-world"></i></div>
     <h3>Red colaborativa</h3>
-    <p>Verificación cruzada entre nodos. Si tu red cae, otros nodos te avisan desde fuera.</p>
+    <p>Otras instalaciones comprueban desde fuera si un servicio tuyo está caído de verdad.</p>
   </div>
   <div class="feature">
     <div class="feature-icon"><i class="ti ti-chart-bar"></i></div>
@@ -202,7 +212,7 @@ footer a:hover{color:var(--text)}
   <div class="feature">
     <div class="feature-icon">🔔</div>
     <h3>Alertas multi-canal</h3>
-    <p>Correo SMTP (Gmail, Outlook, iCloud, directo sin relay) y Web Push nativo. Umbral configurable para evitar falsos positivos.</p>
+    <p>ntfy, Discord, Slack, Telegram, correo SMTP y Web Push nativo. Umbral configurable para evitar falsos positivos.</p>
   </div>
   <div class="feature">
     <div class="feature-icon">📱</div>
@@ -235,91 +245,106 @@ footer a:hover{color:var(--text)}
   </div>
 
   <div class="install-panel active" id="panel-docker">
-    <h3>Docker Compose</h3>
+    <h3>Docker</h3>
     <div style="position:relative">
-      <div class="code-block" id="code-docker"># 1. Descomprime el ZIP descargado
-mkdir -p /opt/statusmon && cd /opt/statusmon
-unzip statusmon-v5.6.x.zip && cd statusmon-v5.6.*
-
-# 2. Crea el directorio de datos
-mkdir -p data
-
-# 3. Edita docker-compose.yml: cambia la ruta de datos si quieres
-#    Por defecto usa ./data:/data (relativa al directorio actual)
-
-# 4. Arranca
-docker compose up -d --build</div>
+      <div class="code-block" id="code-docker">docker run -d --name statusmon \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  -v /opt/statusmon/data:/data \
+  -v /opt/statusmon/backups:/backups \
+  -v /proc:/host/proc:ro \
+  espiralvex/statusmon:latest</div>
       <button class="copy-btn" onclick="copyCode('code-docker')">Copiar</button>
     </div>
-    <p class="install-note">Accede en <strong>http://localhost:3000/admin</strong> para la primera configuración. Los datos se guardan en <code>./data/</code> y sobreviven a las actualizaciones.</p>
+    <p class="install-note">O con Docker Compose: guarda esto como <code>docker-compose.yml</code> y ejecuta <code>docker compose up -d</code>.</p>
+    <div style="position:relative">
+      <div class="code-block" id="code-compose">services:
+  statusmon:
+    image: espiralvex/statusmon:latest
+    container_name: statusmon
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - /opt/statusmon/data:/data
+      - /opt/statusmon/backups:/backups
+      - /proc:/host/proc:ro</div>
+      <button class="copy-btn" onclick="copyCode('code-compose')">Copiar</button>
+    </div>
+    <p class="install-note">La primera vez que entres en <strong>http://IP-DEL-SERVIDOR:3000/admin</strong> te pedirá crear una contraseña. Los datos quedan en <code>/opt/statusmon</code> y sobreviven a las actualizaciones. Imagen para amd64, arm64 y arm/v7.</p>
   </div>
 
   <div class="install-panel" id="panel-qnap">
     <h3>QNAP Container Station</h3>
-    <ol style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2;padding-left:20px">
-      <li>Descarga el ZIP y descomprímelo en tu NAS via File Station (ej: <code>/share/External/statusmon</code>)</li>
-      <li>Crea una carpeta <code>data</code> dentro (ej: <code>/share/External/statusmon/data</code>)</li>
-      <li>Edita <code>docker-compose.yml</code>: en <code>volumes:</code> pon la ruta completa del NAS:<br>
-        <code style="color:var(--up)">/share/External/statusmon/data:/data</code></li>
-      <li>Abre Container Station → Aplicaciones → Crear → elige la carpeta con <code>docker-compose.yml</code></li>
-      <li>Pulsa Crear — Container Station construirá la imagen y arrancará</li>
+    <ol style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2;padding-left:20px;margin-bottom:12px">
+      <li>En File Station crea las carpetas <code>Container/statusmon/data</code> y <code>Container/statusmon/backups</code></li>
+      <li>Container Station → Aplicaciones → Crear</li>
+      <li>Pega este YAML, revisa que la ruta existe en tu NAS y pulsa Crear</li>
     </ol>
-    <p class="install-note" style="margin-top:12px"><i class="ti ti-alert-triangle"></i> Usa siempre rutas absolutas en el NAS para el bind mount, no rutas relativas (<code>./data</code>). Para actualizar: sube el nuevo ZIP, aplica desde el panel Admin → Actualización.</p>
+    <div style="position:relative">
+      <div class="code-block" id="code-qnap">services:
+  statusmon:
+    image: espiralvex/statusmon:latest
+    container_name: statusmon
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - /share/Container/statusmon/data:/data
+      - /share/Container/statusmon/backups:/backups
+      - /proc:/host/proc:ro</div>
+      <button class="copy-btn" onclick="copyCode('code-qnap')">Copiar</button>
+    </div>
+    <p class="install-note"><i class="ti ti-alert-triangle"></i> Usa siempre rutas absolutas del NAS, no relativas (<code>./data</code>). La primera vez que entres en <strong>http://IP-DEL-SERVIDOR:3000/admin</strong> te pedirá crear una contraseña.</p>
   </div>
 
   <div class="install-panel" id="panel-synology">
     <h3>Synology NAS</h3>
-    <ol style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2;padding-left:20px">
-      <li>Instala Container Manager desde Package Center</li>
-      <li>Descarga y descomprime el ZIP en una carpeta compartida</li>
-      <li>Container Manager → Proyecto → Crear desde docker-compose.yml</li>
-      <li>Configura el puerto o usa Reverse Proxy en Panel de Control</li>
+    <ol style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2;padding-left:20px;margin-bottom:12px">
+      <li>Instala Container Manager desde el Centro de paquetes</li>
+      <li>En File Station crea <code>docker/statusmon/data</code> y <code>docker/statusmon/backups</code></li>
+      <li>Container Manager → Proyecto → Crear → carpeta <code>docker/statusmon</code> → «Crear docker-compose.yml»</li>
+      <li>Pega este YAML y termina el asistente</li>
     </ol>
+    <div style="position:relative">
+      <div class="code-block" id="code-synology">services:
+  statusmon:
+    image: espiralvex/statusmon:latest
+    container_name: statusmon
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - /volume1/docker/statusmon/data:/data
+      - /volume1/docker/statusmon/backups:/backups
+      - /proc:/host/proc:ro</div>
+      <button class="copy-btn" onclick="copyCode('code-synology')">Copiar</button>
+    </div>
+    <p class="install-note">Para HTTPS, usa el proxy inverso de DSM (Portal de inicio de sesión → Avanzado). La primera vez que entres en <strong>http://IP-DEL-SERVIDOR:3000/admin</strong> te pedirá crear una contraseña.</p>
   </div>
 
   <div class="install-panel" id="panel-zima">
     <h3>ZimaOS / ZimaBlade / ZimaBoard</h3>
-
-    <!-- Método 1: Recomendado -->
-    <div style="border:1px solid var(--border2);border-radius:10px;padding:16px;margin-bottom:16px">
-      <div style="font-family:var(--mono);font-size:10px;color:var(--up);text-transform:uppercase;letter-spacing:.12em;margin-bottom:10px">⭐ Método 1 — Files + Terminal (recomendado)</div>
-      <ol style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2.2;padding-left:20px">
-        <li>Descarga <strong>statusmon-v5.6.7.zip</strong> a tu ordenador</li>
-        <li>En ZimaOS abre <strong>Files</strong> → navega a <code>~</code> (home) → arrastra el ZIP para subirlo</li>
-        <li>Clic derecho sobre el ZIP → <strong>Extract Here</strong> → se crea la carpeta <code>statusmon-v5.6.7</code></li>
-        <li>En ZimaOS abre <strong>Terminal</strong> y ejecuta:
-          <div style="position:relative;margin:6px 0">
-            <div class="code-block" id="code-zima" style="margin:0">cd ~/statusmon-v5.6.7
-sh install-zima.sh</div>
-            <button class="copy-btn" onclick="copyCode('code-zima')">Copiar</button>
-          </div>
-        </li>
-        <li>Accede al panel en <strong>http://IP-ZIMA:3000/admin</strong></li>
-      </ol>
-      <p class="install-note">Los datos se guardan en <code>~/AppData/statusMon/</code> (convención ZimaOS 1.6.x) y el contenedor aparece en <strong>ZimaOS → Apps → My Apps</strong>.</p>
+    <ol style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2;padding-left:20px;margin-bottom:12px">
+      <li>Abre <strong>App Store</strong> → <strong>⊞ Custom Install</strong> (arriba a la derecha)</li>
+      <li>Pega este YAML y pulsa Submit: ZimaOS descarga la imagen</li>
+    </ol>
+    <div style="position:relative">
+      <div class="code-block" id="code-zima">services:
+  statusmon:
+    image: espiralvex/statusmon:latest
+    container_name: statusmon
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - /root/AppData/statusMon:/data
+      - /root/AppData/statusMon-backups:/backups
+      - /proc:/host/proc:ro</div>
+      <button class="copy-btn" onclick="copyCode('code-zima')">Copiar</button>
     </div>
-
-    <!-- Método 2: App Store Custom Install -->
-    <div style="border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px">
-      <div style="font-family:var(--mono);font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;margin-bottom:10px">Método 2 — App Store → Custom Install</div>
-      <ol style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2.2;padding-left:20px">
-        <li>Primero extrae el ZIP en <code>~/statusmon-v5.6.7/</code> (pasos 2-3 de arriba)</li>
-        <li>En ZimaOS abre <strong>App Store</strong> → botón <strong>⊞ Custom Install</strong> (esquina superior derecha)</li>
-        <li>Pega el contenido de <code>docker-compose.zima.yml</code> del ZIP:
-          <div style="position:relative;margin:6px 0">
-            <div class="code-block" id="code-zima2" style="margin:0">cat ~/statusmon-v5.6.7/docker-compose.zima.yml</div>
-            <button class="copy-btn" onclick="copyCode('code-zima2')">Copiar</button>
-          </div>
-        </li>
-        <li>ZimaOS asignará el puerto automáticamente y aparecerá como app nativa</li>
-      </ol>
-      <p class="install-note"><i class="ti ti-alert-triangle"></i> El Custom Install requiere que los archivos fuente estén extraídos en el servidor. El contexto de build (<code>build: .</code>) apunta a <code>~/statusmon-v5.6.7/</code>.</p>
-    </div>
-
-    <p class="install-note">
-      💾 Si quieres otro disco: pasa <code>--data /media/tu-disco/statusmon</code> a <code>install-zima.sh</code>.
-      La ruta por defecto <code>~/AppData/statusMon/</code> sigue la convención de ZimaOS 1.6.x.
-    </p>
+    <p class="install-note">Con terminal: descarga el ZIP de <a href="#releases">Releases</a>, descomprímelo y ejecuta <code>sh install-zima.sh</code> dentro de la carpeta. Admite <code>--port</code> y <code>--data /media/tu-disco/statusmon</code>.</p>
+    <p class="install-note">La primera vez que entres en <strong>http://IP-DEL-SERVIDOR:3000/admin</strong> te pedirá crear una contraseña.</p>
   </div>
 
   <div class="install-panel" id="panel-vps">
@@ -327,42 +352,50 @@ sh install-zima.sh</div>
     <div style="position:relative">
       <div class="code-block" id="code-vps"># 1. Instalar Docker si no lo tienes
 curl -fsSL https://get.docker.com | sh
-usermod -aG docker $USER && newgrp docker
 
-# 2. Copiar el ZIP al servidor y descomprimir
+# 2. Crear la carpeta y el docker-compose.yml
 mkdir -p /opt/statusmon && cd /opt/statusmon
-# scp statusmon-v5.6.x.zip usuario@servidor:/opt/statusmon/
-unzip statusmon-v5.6.x.zip && cd statusmon-v5.6.*
-mkdir -p data
+cat > docker-compose.yml &lt;&lt;'EOF'
+services:
+  statusmon:
+    image: espiralvex/statusmon:latest
+    container_name: statusmon
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - /opt/statusmon/data:/data
+      - /opt/statusmon/backups:/backups
+      - /proc:/host/proc:ro
+EOF
 
-# 3. Editar docker-compose.yml: ajustar ruta de datos y
-#    descomentar ports o configurar Traefik/Caddy
-
-# 4. Arrancar
-docker compose up -d --build</div>
+# 3. Arrancar
+docker compose up -d</div>
       <button class="copy-btn" onclick="copyCode('code-vps')">Copiar</button>
     </div>
-    <p class="install-note">Para HTTPS usa Caddy, Nginx Proxy Manager o Traefik. Descomenta la sección Traefik en <code>docker-compose.yml</code>. Accede en <strong>http://IP:3000/admin</strong> para la primera configuración.</p>
+    <p class="install-note">Para HTTPS usa Caddy, Nginx Proxy Manager o Traefik: el generador de abajo prepara la configuración. La primera vez que entres en <strong>http://IP-DEL-SERVIDOR:3000/admin</strong> te pedirá crear una contraseña.</p>
   </div>
 
   <div class="install-panel" id="panel-cosmos">
     <h3>Cosmos Cloud</h3>
     <div style="position:relative">
-      <div class="code-block" id="code-cosmos">mkdir statusmon && cd statusmon
-# Descarga el ZIP y descomprímelo
-# Edita docker-compose.yml y descomenta la sección Cosmos:
-
-labels:
-  cosmos-name: statusmon
-  cosmos-port: "3000"
-  cosmos-host: status.tudominio.com
-  cosmos-ssl: "true"
-  cosmos-auth: "true"
-
-docker compose up -d --build</div>
+      <div class="code-block" id="code-cosmos">services:
+  statusmon:
+    image: espiralvex/statusmon:latest
+    container_name: statusmon
+    restart: unless-stopped
+    labels:
+      cosmos-name: statusmon
+      cosmos-port: "3000"
+      cosmos-host: status.tudominio.com
+      cosmos-ssl: "true"
+    volumes:
+      - /opt/statusmon/data:/data
+      - /opt/statusmon/backups:/backups
+      - /proc:/host/proc:ro</div>
       <button class="copy-btn" onclick="copyCode('code-cosmos')">Copiar</button>
     </div>
-    <p class="install-note">Cosmos gestiona SSL y proxy automáticamente. Con <code>cosmos-auth: "true"</code> añade autenticación adicional de Cosmos.</p>
+    <p class="install-note">Cosmos gestiona el certificado y el proxy. Si añades <code>cosmos-auth: "true"</code>, tu página de estado dejará de ser pública y las tareas no podrán enviar su ping.</p>
   </div>
 </div>
 
@@ -438,7 +471,7 @@ docker compose up -d --build</div>
     <a href="/admin">Admin</a>
     <a href="/status">Estado de esta instalación</a>
   </div>
-  StatusMon es software libre. Úsalo, modifícalo y distribúyelo.
+  StatusMon, pronto StatusVerse, es software libre. Úsalo, modifícalo y distribúyelo.
   <div style="margin-top:8px;font-size:10px" id="footer-node"></div>
 </footer>
 
@@ -472,7 +505,8 @@ function updateWizard() {
   const port   = document.getElementById('wz-port').value || '3000';
 
   // Volumes: bind mount to host path + /proc for server stats
-  const volumes = `      - ${datadir}:/data\n      - /proc:/host/proc:ro`;
+  const backups = /\/data\/?$/.test(datadir) ? datadir.replace(/\/data\/?$/, '/backups') : datadir.replace(/\/$/, '') + '-backups';
+  const volumes = `      - ${datadir}:/data\n      - ${backups}:/backups\n      - /proc:/host/proc:ro`;
 
   let portsBlock = '';
   let labelsBlock = '';
@@ -484,14 +518,14 @@ function updateWizard() {
     if (proxy === 'npm') noteBlock = '\n    # Red compartida con Nginx Proxy Manager:\n    # networks:\n    #   - npm_network';
     if (proxy === 'zima') noteBlock = '\n    # ZimaOS: acceso en http://IP-ZIMA:' + port + '/admin';
   } else if (proxy === 'cosmos') {
-    labelsBlock = `\n    labels:\n      cosmos-name: statusmon\n      cosmos-port: "3000"\n      cosmos-host: ${domain}\n      cosmos-ssl: "true"\n      cosmos-auth: "true"`;
+    labelsBlock = `\n    labels:\n      cosmos-name: statusmon\n      cosmos-port: "3000"\n      cosmos-host: ${domain}\n      cosmos-ssl: "true"`;
   } else if (proxy === 'traefik') {
     labelsBlock = `\n    labels:\n      traefik.enable: "true"\n      traefik.http.routers.statusmon.rule: "Host(\`${domain}\`)"\n      traefik.http.routers.statusmon.entrypoints: "websecure"\n      traefik.http.routers.statusmon.tls.certresolver: "letsencrypt"\n      traefik.http.services.statusmon.loadbalancer.server.port: "3000"`;
   }
 
   const yaml = `services:
   statusmon:
-    build: .
+    image: espiralvex/statusmon:latest
     container_name: statusmon
     restart: unless-stopped
     environment:
@@ -532,42 +566,15 @@ function updateBadge() {
 }
 
 // ─── Load releases ────────────────────────────────────────────────
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 async function loadReleases() {
+  // El servidor ya junta lo publicado en GitHub con los ZIPs locales
   let releases = [];
-  let fromRemote = false;
-
-  // Try local first
   try {
-    const res = await fetch('/api/releases');
-    const data = await res.json();
-    releases = (data.releases || []).filter(r => r.available !== false);
+    const data = await (await fetch('/api/releases')).json();
+    releases = (data.releases || []).filter(r => r.available);
   } catch {}
-
-  // Always try remote to supplement with more versions and unavailable ones
-  try {
-    const res = await fetch('https://raw.githubusercontent.com/8aws/statusmon/main/public/releases.json', { signal: AbortSignal.timeout(4000) });
-    const data = await res.json();
-    if (data.releases?.length) {
-      // Merge: add remote versions not available locally
-      const localVersions = new Set(releases.map(r => r.version));
-      data.releases.forEach(r => {
-        if (!localVersions.has(r.version)) {
-          releases.push({ ...r, fromNetwork: true });
-        }
-      });
-      // If we had no local releases at all, use remote
-      if (!releases.length) releases = data.releases;
-      releases.sort((a,b) => b.version.localeCompare(a.version, undefined, {numeric:true}));
-      fromRemote = true;
-    }
-  } catch {
-    // Remote unavailable — show only local
-    if (!releases.length) {
-      document.getElementById('releases-list').innerHTML =
-        '<div style="text-align:center;padding:40px;color:var(--muted);font-family:var(--mono)">No hay releases disponibles localmente ni en la red.</div>';
-      return;
-    }
-  }
 
   const el = document.getElementById('releases-list');
   if (!releases.length) {
@@ -575,23 +582,24 @@ async function loadReleases() {
     return;
   }
 
-  el.innerHTML = releases.map((r, i) => `
+  const RECENT = 5;
+  const card = (r, i) => `
     <div class="release-card${i===0?' latest':''}">
       <div>
-        <div class="release-version">${r.version}${i===0?'<span class="release-badge">latest</span>':''}</div>
-        <div class="release-date">${r.date}</div>
+        <div class="release-version">${esc(r.version)}${i===0?'<span class="release-badge">última</span>':''}${r.current?'<span class="release-badge">instalada</span>':''}</div>
+        <div class="release-date">${esc(r.date)}</div>
       </div>
       <div class="release-info">
-        <div class="release-title">${r.title}</div>
-        <div class="release-desc">${r.description}</div>
-        <div class="release-highlights">${(r.highlights||[]).map(h=>`<span class="hl">${h}</span>`).join('')}</div>
-        ${r.downloadUrl?`<a class="release-dl" href="${r.downloadUrl}">⬇ Descargar v${r.version}</a>`:''} ${r.fromNetwork?'<span style="font-size:9px;color:var(--muted);font-family:var(--mono)">· desde la red</span>':''}
+        <div class="release-title">${esc(r.title)}</div>
+        ${r.description?`<div class="release-desc">${esc(r.description)}</div>`:''}
+        <div class="release-highlights">${(r.highlights||[]).map(h=>`<span class="hl">${esc(h)}</span>`).join('')}</div>
+        ${/^(https:\/\/|\/releases\/)/.test(r.downloadUrl||'')?`<a class="release-dl" href="${esc(r.downloadUrl)}">⬇ Descargar v${esc(r.version)}</a>`:''}
+        ${/^https:\/\//.test(r.changelog||'')?`<a class="release-dl" style="margin-left:12px" href="${esc(r.changelog)}" target="_blank" rel="noopener">Ver en GitHub</a>`:''}
       </div>
-    </div>`).join('');
-
-  if (fromRemote && releases.length > 3) {
-    document.getElementById('releases-more').style.display = 'block';
-  }
+    </div>`;
+  el.innerHTML = releases.slice(0, RECENT).map(card).join('')
+    + (releases.length > RECENT ? `<details><summary class="release-dl" style="cursor:pointer;margin:8px 0 12px">Versiones anteriores (${releases.length - RECENT})</summary>${releases.slice(RECENT).map((r, i) => card(r, i + RECENT)).join('')}</details>` : '');
+  document.getElementById('releases-more').style.display = 'block';
 }
 
 // ─── Community stats ──────────────────────────────────────────────
@@ -601,16 +609,9 @@ async function loadStats() {
     const d = await res.json();
     document.getElementById('hero-version').textContent = 'v' + d.version;
     document.getElementById('stat-version').textContent = 'v' + d.version;
-    document.getElementById('stat-nodes').textContent = d.networkStats?.totalPeers || '–';
-    document.getElementById('stat-peers').textContent = d.networkStats?.activePeers || '–';
+    document.getElementById('stat-nodes').textContent = d.networkStats?.nodes ?? '–';
+    document.getElementById('stat-peers').textContent = d.networkEnabled ? d.networkStats?.activePeers ?? 0 : '–';
     if (d.version) document.getElementById('footer-node').textContent = 'Esta instalación corre v' + d.version;
-  } catch {}
-
-  // Try to get network totals from bootstrap
-  try {
-    const res = await fetch('/statusmon/peers/health');
-    const d = await res.json();
-    if (d.activePeers) document.getElementById('stat-nodes').textContent = d.activePeers;
   } catch {}
 }
 

@@ -1,4 +1,6 @@
-# StatusMon v5.6
+# StatusMon
+
+> **StatusMon será StatusVerse a partir de la v6.0.** Es el mismo proyecto con otro nombre.
 
 Monitor de uptime, rendimiento y análisis de respuesta self-hosted. Sin base de datos, sin dependencias externas, sin registro, sin telemetría.
 
@@ -35,42 +37,45 @@ Monitor de uptime, rendimiento y análisis de respuesta self-hosted. Sin base de
 
 ## Instalación rápida
 
-### 1. Copia el ZIP al servidor y descomprime
+### 1. Arranca el contenedor
 
 ```bash
-# En el servidor de destino
-mkdir -p /opt/statusmon
-cd /opt/statusmon
-unzip statusmon-v5.6.6.zip
-cd statusmon-v5.6.6
+docker run -d --name statusmon \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  -v /opt/statusmon/data:/data \
+  -v /opt/statusmon/backups:/backups \
+  -v /proc:/host/proc:ro \
+  espiralvex/statusmon:latest
 ```
 
-### 2. Elige dónde guardar los datos
-
-Los datos (configuración, historial, credenciales) se guardan en un directorio **bind-mounted** para que persistan fuera del contenedor y sobrevivan a las actualizaciones.
-
-Edita `docker-compose.yml` y ajusta la ruta del volumen de datos:
+O con Docker Compose, en un `docker-compose.yml`:
 
 ```yaml
-# Opción A — ruta explícita en el host (recomendado)
-volumes:
-  - /opt/statusmon/data:/data
-
-# Opción B — volumen Docker gestionado (más simple, sin ruta visible)
-volumes:
-  - statusmon_data:/data
+services:
+  statusmon:
+    image: espiralvex/statusmon:latest
+    container_name: statusmon
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - /opt/statusmon/data:/data
+      - /opt/statusmon/backups:/backups
+      - /proc:/host/proc:ro
 ```
 
-### 3. Configura el acceso
-
-**Sin proxy inverso (acceso directo por IP):** descomenta `ports` en `docker-compose.yml`:
-
-```yaml
-ports:
-  - "3000:3000"
+```bash
+docker compose up -d
 ```
 
-**Con Nginx Proxy Manager / Traefik / Caddy:** deja `ports` comentado y apunta tu proxy al contenedor en el puerto 3000. El contenedor y el proxy deben estar en la misma red Docker.
+Los datos (configuración, historial, credenciales) viven en esas carpetas del host y sobreviven a las actualizaciones. Sin ellas se perderían al recrear el contenedor.
+
+La página `/about` de cualquier instalación tiene las instrucciones para QNAP, Synology, ZimaOS, VPS y Cosmos, y un generador de `docker-compose.yml`. Con el ZIP del código, `sh install.sh --port 8080 --data /ruta/datos` hace lo mismo.
+
+### 2. Proxy inverso (opcional)
+
+**Con Nginx Proxy Manager / Traefik / Caddy:** quita `ports` y apunta tu proxy al contenedor en el puerto 3000. Los dos deben estar en la misma red Docker.
 
 **Con Cosmos Cloud:**
 ```yaml
@@ -81,21 +86,13 @@ labels:
   cosmos-ssl: "true"
 ```
 
-### 4. Arranca
-
-```bash
-docker compose up -d --build
-```
-
-La primera vez tarda 1-2 minutos en construir la imagen. Después arranca en segundos.
-
-### 5. Primera configuración
+### 3. Primera configuración
 
 Abre `http://IP-DEL-SERVIDOR:3000/admin` (o tu dominio con proxy).
 
 - La **primera visita** te pedirá crear una contraseña de administrador.
 - Desde el panel añade tus sitios a monitorizar.
-- Configura alertas por correo y/o Web Push en la pestaña **Alertas** de ajustes.
+- Configura los avisos en **Ajustes → Notificaciones**.
 
 ---
 
@@ -107,6 +104,8 @@ Solo se necesitan para cambiar valores de arranque. El resto de la configuració
 |---|---|---|
 | `PORT` | `3000` | Puerto interno del contenedor |
 | `DATA_DIR` | `/data` | Directorio donde se guardan todos los datos |
+| `BACKUPS_DIR` | `/backups` | Directorio de los backups |
+| `STATUSMON_BOOTSTRAPS` | nodo público | Puntos de entrada a la red, separados por comas. Vacía: red privada |
 
 Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.) se configuran desde **Ajustes → General** en el panel de admin, no mediante variables de entorno.
 
@@ -136,7 +135,13 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 
 ## Actualizar
 
-### Desde el panel de admin (recomendado)
+### Con Docker
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+### Desde el panel de admin
 
 1. Descarga el ZIP de la nueva versión.
 2. En **Admin → Ajustes → Actualización**: sube el ZIP y pulsa **Aplicar**.
@@ -146,12 +151,12 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 
 ```bash
 cd /opt/statusmon
-unzip statusmon-v5.6.x.zip
-cd statusmon-v5.6.6     # ajusta la versión
+unzip statusmon-vNUEVA.zip     # ajusta las versiones
+cd statusmon-vNUEVA
 
 # Copia src/ y public/ sobre la instalación actual
-cp -r src/*    /opt/statusmon/statusmon-v5.6.5/src/
-cp -r public/* /opt/statusmon/statusmon-v5.6.5/public/
+cp -r src/*    /opt/statusmon/statusmon-vACTUAL/src/
+cp -r public/* /opt/statusmon/statusmon-vACTUAL/public/
 
 # Reinicia el contenedor
 docker restart statusmon
@@ -182,6 +187,18 @@ docker run --rm -v statusmon_data:/data -v $(pwd):/backup alpine \
 docker run --rm -v statusmon_data:/data -v $(pwd):/backup alpine \
   tar xzf /backup/statusmon-backup.tar.gz -C /data
 ```
+
+---
+
+## Red StatusVerse
+
+Varias instalaciones pueden unirse para comprobar, unas desde otras, si un servicio está caído de verdad. Se activa en **Ajustes → Red**.
+
+- **Con URL pública**: apareces en `/network` y los demás te encuentran. Se publican tu URL, la región, la versión y cuántos servicios vigilas, no cuáles.
+- **Sin URL**: usas la red sin aparecer en ella.
+- **En una red local**: activa el modo bootstrap en una instalación y escribe su dirección en «Otros puntos de entrada» de las demás. Con `STATUSMON_BOOTSTRAPS=""` no se contacta con el nodo público.
+
+Cada nodo firma lo que dice y solo se le admite si su URL responde con esa misma identidad. La verificación cruzada necesita al menos dos nodos con unos 25 minutos de antigüedad y no llega a direcciones internas. Las versiones anteriores a la 5.9.0 no pueden unirse.
 
 ---
 

@@ -7,7 +7,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ## [5.9.0] — 2026-12-30
 
+A partir de la v6.0, StatusMon se llamará **StatusVerse**. Es el mismo proyecto: el nombre nuevo ya aparece junto al actual, y esta versión sabe actualizarse a los ZIP `statusverse-…`.
+
 ### Security
+- **La red solo admite nodos que demuestran quiénes son** — ⚠️ si tienes la red activada, actualiza cuanto antes. `/api/peer/heartbeat` aceptaba cualquier dato sin comprobarlo y podía insertar código en `/network` y en el panel. Ahora se exige una firma válida y que la URL responda con esa misma identidad; todo lo recibido se valida y se escapa.
+- Eliminado `/api/peer/trace`: era público, no se usaba y podía bloquear el servidor hasta 20 segundos.
+- La comprobación de URLs para otros nodos rechaza también nombres que apuntan a direcciones internas.
 - **El historial en CSV pide iniciar sesión** — cualquiera podía descargar `/api/history/<id>/csv` sin contraseña. ⚠️ Si lo descargas con un script, añade el token de sesión.
 - **Las tareas nuevas nacen ocultas en `/status`** — su nombre revela qué copias o procesos hay. Las que ya existían no cambian; se pueden mostrar desde el editor.
 - **Lo oculto deja de asomar en público** — `/badge/…` encontraba también los servicios ocultos, y la lista pública de etiquetas incluía las suyas. ⚠️ Los badges de servicios ocultos pasan a «desconocido».
@@ -18,9 +23,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Icono y color por tipo de servicio** — web (azul), tarea (magenta) y TCP, SSL o DNS (gris), en el panel y en la página pública. Los colores no coinciden con los de estado.
 - **Filtro por tipo** — Webs, Tareas y Otros, con su número en el panel, que recuerda la elección. También en `/status`. Solo aparece si hay más de un tipo.
 - **Prioridad de ntfy elegible** — la de las caídas, de 1 a 5, en Ajustes → Notificaciones y por servicio en Avanzado. Los avisos menos graves nunca la superan.
+- **Red local** — «Otros puntos de entrada» en Ajustes → Red une varias instalaciones propias sin pasar por el nodo público. La variable `STATUSMON_BOOTSTRAPS` sustituye al nodo público o, vacía, lo desactiva.
+- El panel avisa si los demás nodos no pueden abrir tu URL pública.
 - **Colores originales** — nuevo preajuste en Apariencia para quitar el tema de la página pública.
 
 ### Fixed
+- **La red entre instancias no llegaba a conectar** — las firmas se generaban mal y todos los registros se rechazaban, así que cada instalación solo se veía a sí misma. Ahora los nodos se descubren, se ven con su versión, región y número de servicios reales, salen de la lista al caer y vuelven solos. ⚠️ Las versiones anteriores no pueden unirse.
+- **Releases y aviso de actualización** — la lista se había quedado en la 5.6.16 y el panel no avisaba de versiones nuevas. Ahora se consulta GitHub, como mucho una vez por hora, y no se ofrecen descargas que ya no existen.
+- **Instrucciones de instalación** — la página y el README usan la imagen de Docker Hub, abren el puerto e incluyen la carpeta de backups. El generador creaba un `docker-compose.yml` que no arrancaba sin el código fuente.
+- `install-zima.sh` ignoraba `--port` y, sin ser root, guardaba los datos en una carpeta distinta de la que decía.
+- Al guardar los ajustes ya no se rellena sola la URL pública con la dirección desde la que abres el panel.
+- La red ya no cuenta como «caída» una dirección que no puede comprobar.
 - Guardar los ajustes ya no fija los colores claros en la página pública si no los has elegido. Si ya te pasó, usa «Colores originales».
 - Con fondo claro, la página pública adapta también bordes, etiquetas y textos secundarios, que quedaban oscuros.
 - En móvil, el selector de orden, los botones del detalle y la cabecera de la página pública ya no se salen de la pantalla.
