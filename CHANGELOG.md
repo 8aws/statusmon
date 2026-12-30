@@ -7,7 +7,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ## [Sin publicar]
 
+Al actualizar tendrás que iniciar sesión una vez.
+
 ### Added
+- **Avisos del servidor** — disco, memoria y CPU al límite, por los mismos canales que los servicios (Ajustes → Notificaciones).
+- **Dependencias entre servicios** — «depende de»: si cae el router o el proxy, avisa solo él, y el panel dice por quién cae cada uno.
+- **Recordatorios** mientras algo siga caído, **silenciar** un servicio durante horas o días y botón «Silenciar 1 h» en las notificaciones de ntfy.
+- **Resumen semanal** con la disponibilidad, lo que ha fallado y lo que caduca pronto.
+- **Vigilante externo** — StatusMon llama cada pocos minutos a una dirección para que otro avise si se apaga.
+- **Caducidad del dominio** (por servicio; pregunta a rdap.org).
+- **Petición HTTP a medida** — método, cabeceras, cuerpo y códigos correctos.
+- **Copias:** el ping admite `size` y `duration`, y puede avisar si la copia pesa mucho menos de lo habitual.
+- **Historial de incidencias** en `/status` y canal **RSS** en `/status/rss.xml`.
+- **Prometheus** (`/metrics`) y **Home Assistant** (`/api/integration/status`) con un token de solo lectura.
+- **Importar de Uptime Kuma** desde su copia en JSON.
+- **Verificación en dos pasos** (TOTP) con códigos de recuperación.
+- **Sesiones abiertas** — verlas y cerrarlas; «salir» anula la sesión también en el servidor.
 - **Historial de 90 días en `/status`** — una barra por día en lugar de las últimas comprobaciones (30 días en el móvil). Se guarda como resumen diario en `daily.json`; al actualizar se rellena con lo que quede en el historial.
 - **Botón «Probar»** al dar de alta un servicio, y tipo de servicio elegido con iconos.
 - **Lo caído, arriba** — el panel muestra qué servicios fallan nada más entrar y los pone primero en su grupo.

@@ -274,11 +274,11 @@ footer a:hover{color:var(--text)}
       <input type="password" id="lc-pass" placeholder="••••••••" autocomplete="current-password"
         onkeydown="if(event.key==='Enter')doLogin()">
     </div>
-    <button class="btn-login" id="lc-btn" onclick="doLogin()">Entrar al panel</button>
     <div class="field" id="lc-code-field" style="display:none">
       <label for="lc-code">Código de verificación</label>
       <input type="text" id="lc-code" inputmode="numeric" autocomplete="one-time-code" placeholder="6 cifras o código de recuperación" onkeydown="if(event.key==='Enter')doLogin()">
     </div>
+    <button class="btn-login" id="lc-btn" onclick="doLogin()">Entrar al panel</button>
     <div class="login-error" id="lc-error"></div>
     <div class="login-attempts" id="lc-attempts"></div>
     <div class="locked-countdown" id="lc-countdown"></div>
