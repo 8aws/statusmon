@@ -13,6 +13,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Idiomas**: español e inglés en todas las páginas, los mensajes de error, el RSS y los avisos. Selector en la página pública, el acceso, Red, Acerca de y Ajustes → Apariencia.
 - **Idioma de los avisos** en Ajustes → Notificaciones.
 - **Idiomas propios**: un archivo en `/data/lang/` añade otro, sin reiniciar.
+- **Aviso de versión nueva**: comprobación diaria y un aviso por versión por los canales configurados. Activado de serie; se desactiva en Ajustes → Sistema.
+- **Aviso de imagen atrasada**: el panel indica si el contenedor, al recrearse, volvería a una versión anterior.
 
 ---
 

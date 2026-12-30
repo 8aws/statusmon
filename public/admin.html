@@ -1096,6 +1096,15 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           <div class="setting-label">Versión instalada</div>
           <div id="cfg-version" style="font-size:12px;font-family:var(--mono);color:var(--accent);font-weight:600">–</div>
         </div>
+        <div class="setting-row">
+          <div><div class="setting-label" id="ver-status">–</div><div class="setting-sub" id="ver-checked"></div></div>
+          <button type="button" class="btn btn-sm" id="ver-check" onclick="checkVersionNow()">Comprobar ahora</button>
+        </div>
+        <div class="setting-sub" id="ver-image" style="display:none;color:var(--warn);margin:4px 0 8px"></div>
+        <div class="setting-row">
+          <label for="cfg-update-check"><div class="setting-label">Avisarme de versiones nuevas</div><div class="setting-sub">Mira GitHub una vez al día y avisa una sola vez por versión, por tus canales</div></label>
+          <label class="toggle"><input type="checkbox" id="cfg-update-check"><span class="toggle-slider"></span></label>
+        </div>
       </div>
 
       <div class="settings-section">
@@ -1738,6 +1747,7 @@ async function openSettings(){
   document.getElementById('cfg-history-flush').value=serverCfg.historyFlushMode||'shutdown';
   document.getElementById('cfg-safety-flush').value=serverCfg.safetyFlushHours??24;
   document.getElementById('cfg-peers-memory').checked=serverCfg.peersMemoryOnly!==false;
+  document.getElementById('cfg-update-check').checked=serverCfg.updateCheck!==false;
   document.getElementById('cfg-nas-interval').value=serverCfg.nasRefreshInterval||30;
   document.getElementById('cfg-maint').checked=serverCfg.maintenanceMode||false;
   fillTimezones();
@@ -2127,6 +2137,7 @@ async function saveSettings(){
     maintenanceMode:document.getElementById('cfg-maint').checked,
     timezone:document.getElementById('cfg-timezone').value,
     language:document.getElementById('cfg-language').value||'es',
+    updateCheck:document.getElementById('cfg-update-check').checked,
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
     report:{enabled:document.getElementById('cfg-report-enabled').checked,day:Number(document.getElementById('cfg-report-day').value),hour:Number(document.getElementById('cfg-report-hour').value)},
     watchdog:{url:document.getElementById('cfg-watchdog-url').value.trim(),minutes:parseInt(document.getElementById('cfg-watchdog-min').value)||5},
@@ -3539,6 +3550,7 @@ async function loadSistemaTab(){
   }catch{}
   // Pending update check
   checkPendingUpdate();
+  loadVersionStatus();
 
   // Populate site selector
   const sel=document.getElementById('cfg-clear-site');
@@ -4066,6 +4078,28 @@ setTimeout(()=>{
 },1000);
 
 // ─── Update Manager ──────────────────────────────────────────────────
+async function loadVersionStatus(){
+  try{
+    const d=await(await apiFetch('/api/update/status')).json();
+    const when=d.checkedAt?new Date(d.checkedAt).toLocaleString(I18N.locale):'';
+    document.getElementById('ver-status').textContent=d.latest?_t('Hay una versión nueva: v{0}', d.latest.version):when?_t('Estás al día'):_t('Aún no se ha comprobado');
+    document.getElementById('ver-checked').textContent=when?_t('Comprobado: {0}', when):'';
+    const img=document.getElementById('ver-image');
+    img.style.display=d.imageBehind?'':'none';
+    img.textContent=d.imageBehind?_t('El contenedor se creó con la imagen v{0}: si se recrea, volverás a esa versión. Actualiza también la imagen.', d.imageBehind):'';
+  }catch{}
+}
+async function checkVersionNow(){
+  const btn=document.getElementById('ver-check');
+  btn.disabled=true;
+  try{
+    const res=await apiFetch('/api/update/check',{method:'POST',headers:authHeaders()});
+    const d=await res.json().catch(()=>({}));
+    if(!res.ok)showToast(d.error||_t('No se pudo comprobar'),'error',4000);
+    await loadVersionStatus();
+    checkForUpdates();
+  }finally{btn.disabled=false;}
+}
 async function checkPendingUpdate(){
   try{
     const d=await(await apiFetch('/api/update/pending')).json();

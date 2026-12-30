@@ -1239,5 +1239,20 @@
  "La versión en ejecución siempre aparece como disponible. Migración automática de ZIPs desde public/releases/ a DATA_DIR/releases/.": "The running version always shows as available. Automatic migration of ZIPs from public/releases/ to DATA_DIR/releases/.",
  "Salt aleatoria en cifrado, reintento ante fallos, /api/health, toast y countdown al reiniciar, fix loop push, botones copiar y limpiar.": "Random salt in encryption, retry on failures, /api/health, toast and countdown on restart, push loop fix, copy and clear buttons.",
  "Web Push VAPID nativo, monitor heartbeat/cron, DNS check, informe SLA, backup automático, timeline de incidencias, acciones en lote, atajos de teclado y banner de mantenimiento.": "Native VAPID Web Push, heartbeat/cron monitor, DNS check, SLA report, automatic backup, incident timeline, bulk actions, keyboard shortcuts and maintenance banner.",
- "Edición completa de sitios, panel de tema del estado público, health score, favicons, barra de filtro, drag & drop, webhook/intervalo/mantenimiento por sitio, export/import y fuentes cacheadas offline.": "Full site editing, theme panel for the public status page, health score, favicons, filter bar, drag & drop, per-site webhook/interval/maintenance, export/import and fonts cached offline."
+ "Edición completa de sitios, panel de tema del estado público, health score, favicons, barra de filtro, drag & drop, webhook/intervalo/mantenimiento por sitio, export/import y fuentes cacheadas offline.": "Full site editing, theme panel for the public status page, health score, favicons, filter bar, drag & drop, per-site webhook/interval/maintenance, export/import and fonts cached offline.",
+ "VERSIÓN NUEVA": "NEW VERSION",
+ "Hay una versión nueva: v{0} (tienes la v{1}).": "A new version is out: v{0} (you have v{1}).",
+ "Novedades: {0}": "What’s new: {0}",
+ "Se actualiza desde Ajustes → Sistema o cambiando la imagen del contenedor.": "Update from Settings → System or by changing the container image.",
+ "⬆️ StatusMon v{0} disponible": "⬆️ StatusMon v{0} available",
+ "Tienes la v{0}": "You have v{0}",
+ "No se pudo consultar GitHub": "Could not reach GitHub",
+ "Avisarme de versiones nuevas": "Tell me about new versions",
+ "Mira GitHub una vez al día y avisa una sola vez por versión, por tus canales": "Checks GitHub once a day and tells you once per version, through your channels",
+ "Hay una versión nueva: v{0}": "A new version is out: v{0}",
+ "Estás al día": "You are up to date",
+ "Aún no se ha comprobado": "Not checked yet",
+ "Comprobado: {0}": "Checked: {0}",
+ "El contenedor se creó con la imagen v{0}: si se recrea, volverás a esa versión. Actualiza también la imagen.": "The container was created from image v{0}: if it is recreated, you will be back on that version. Update the image too.",
+ "No se pudo comprobar": "Could not check"
 }

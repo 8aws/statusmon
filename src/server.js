@@ -76,6 +76,7 @@ const maintenance = require('./maintenance');
 const daily = require('./daily');
 const hostAlerts = require('./hostalerts');
 const weekly = require('./report');
+const updates = require('./updates');
 const httpOpts = require('./httpopts');
 const domains = require('./domain');
 const incidentLog = require('./incidents');
@@ -456,6 +457,7 @@ const DEFAULT_CONFIG = {
   alertReminderHours: 0,   // repetir el «caído» cada N horas (0 = nunca)
   publicUrl: '',           // dirección de este panel, para los enlaces de los avisos
   language: 'es',          // idioma de los avisos (correo, ntfy, Telegram…)
+  updateCheck: true,       // mirar cada día si hay versión nueva y avisar una vez
   nasRefreshInterval: 30,  // seconds between NAS stats cache refresh
   historyFlushMode: 'shutdown', // 'shutdown' | '5min' | '30min' | 'everycheck'
   peersMemoryOnly: true,        // peers.json only written on shutdown
@@ -1113,6 +1115,7 @@ const ALERT_LABELS = {
   domain_warn: ['🟡', 'EL DOMINIO CADUCA'], domain_critical: ['🔴', 'EL DOMINIO CADUCA YA'],
   size_warn: ['🟠', 'COPIA MUY PEQUEÑA'],
   report: ['📊', 'RESUMEN SEMANAL'],
+  update: ['⬆️', 'VERSIÓN NUEVA'],
 };
 const NTFY_STYLE = {
   down:         { max: 5, tags: 'rotating_light' },
@@ -1126,6 +1129,7 @@ const NTFY_STYLE = {
   domain_critical: { max: 5, tags: 'rotating_light' },
   size_warn:    { max: 4, tags: 'warning' },
   report:       { max: 3, tags: 'bar_chart' },
+  update:       { max: 3, tags: 'arrow_up' },
 };
 // Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
 // avisos menos graves nunca la superan.
@@ -1621,6 +1625,51 @@ function checkReport() {
   saveState({ lastReport: today });
   sendReport(cfg);
 }
+
+// ─── Versión nueva ────────────────────────────────────────────────
+// package.json no lo toca la actualización por ZIP: en un contenedor dice con qué
+// imagen se creó, que es a la que se vuelve si se recrea
+const IMAGE_VERSION = require('../package.json').version;
+const inContainer = () => fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
+
+async function checkVersion({ force = false } = {}) {
+  const cfg = loadConfig();
+  if (!force && (cfg.updateCheck === false || !updates.due(loadState().versionCheckedAt))) return;
+  if (force) publishedCheckedAt = 0;
+  const releases = await getPublishedReleases();
+  if (publishedFailed || !releases.length) return false; // sin conexión: se vuelve a intentar
+  const latest = updates.newest(releases, APP_VERSION);
+  const { versionNotified } = loadState();
+  saveState({ versionCheckedAt: Date.now(), latestVersion: latest && { version: latest.version, date: latest.date, title: latest.title, changelog: latest.changelog, downloadUrl: latest.downloadUrl } });
+  if (!latest || latest.version === versionNotified || cfg.updateCheck === false) return true;
+  const devices = push ? push.getSubscriptionCount() : 0;
+  if (!resolveWebhook(cfg, {}) && !cfg.smtp?.enabled && !devices) return true; // saldrá cuando haya un canal
+  saveState({ versionNotified: latest.version });
+  const text = [
+    tn('Hay una versión nueva: v{0} (tienes la v{1}).', latest.version, APP_VERSION),
+    latest.changelog ? tn('Novedades: {0}', latest.changelog) : '',
+    tn('Se actualiza desde Ajustes → Sistema o cambiando la imagen del contenedor.'),
+  ].filter(Boolean).join('\n');
+  const site = { id: 'update', name: 'StatusMon', url: cfg.publicUrl || require('os').hostname() };
+  notify(site, { up: true, detail: text }, 'update', { title: tn('⬆️ StatusMon v{0} disponible', latest.version), body: tn('Tienes la v{0}', APP_VERSION) });
+  return true;
+}
+
+app.get('/api/update/status', (req, res) => {
+  const state = loadState();
+  // Tras actualizar, lo guardado puede ser ya lo que está corriendo
+  const latest = state.latestVersion && updates.compare(state.latestVersion.version, APP_VERSION) > 0 ? state.latestVersion : null;
+  res.json({
+    current: APP_VERSION,
+    latest,
+    checkedAt: state.versionCheckedAt || null,
+    imageBehind: inContainer() && updates.compare(IMAGE_VERSION, APP_VERSION) < 0 ? IMAGE_VERSION : null,
+  });
+});
+app.post('/api/update/check', async (req, res) => {
+  if (!await checkVersion({ force: true })) return res.status(502).json({ error: 'No se pudo consultar GitHub' });
+  res.json({ ok: true });
+});
 
 // ─── Vigilante externo ────────────────────────────────────────────
 // StatusMon no puede avisar de su propia caída: llama cada pocos minutos a otro
@@ -3450,7 +3499,7 @@ app.get('/badge/:name', (req, res) => {
 // Versiones publicadas en GitHub, consultadas como mucho una vez por hora. Así la
 // lista y el aviso de actualización no dependen de mantener releases.json al día.
 const RELEASES_API = 'https://api.github.com/repos/8aws/statusmon/releases?per_page=100';
-let publishedReleases = [], publishedCheckedAt = 0, publishedRequest = null;
+let publishedReleases = [], publishedCheckedAt = 0, publishedRequest = null, publishedFailed = false;
 
 function fetchJson(url, redirects = 3) {
   return new Promise((resolve, reject) => {
@@ -3488,8 +3537,10 @@ function getPublishedReleases() {
       };
     });
     publishedCheckedAt = Date.now() + 60 * 60 * 1000;
+    publishedFailed = false;
   }).catch(e => {
     publishedCheckedAt = Date.now() + 5 * 60 * 1000; // sin conexión: se queda lo último que se supo
+    publishedFailed = true;
     console.warn('[releases] GitHub no disponible:', e.message);
   }).then(() => { publishedRequest = null; return publishedReleases; });
   return publishedRequest;
@@ -3836,6 +3887,9 @@ app.listen(PORT, () => {
   setTimeout(() => { beatWatchdog(true).catch(() => {}); checkReport(); }, 10000);
   setInterval(() => beatWatchdog().catch(() => {}), 30000);
   setInterval(checkReport, 60000);
+  const versionTick = () => checkVersion().catch(e => console.warn('[version]', e.message));
+  setTimeout(versionTick, 30000);
+  setInterval(versionTick, 3600000);
   setTimeout(() => checkDomains().catch(() => {}), 8000);
   setInterval(() => checkDomains().catch(e => console.warn('[dominios]', e.message)), 3600000);
   refreshExternalTime();

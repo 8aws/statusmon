@@ -167,6 +167,10 @@ Si `config.json` se daña y no hay ningún backup, el panel queda cerrado: arreg
 
 ## Actualizar
 
+StatusMon mira una vez al día si hay una versión nueva en GitHub y avisa **una vez por versión** por tus canales (webhook, correo y navegador). El panel lo muestra en **Ajustes → Sistema**, donde también se puede comprobar al momento o desactivar. No se actualiza solo.
+
+Lo recomendable es actualizar la imagen. Si actualizas desde el panel con el ZIP y después se recrea el contenedor, vuelve la versión de la imagen; el panel lo advierte.
+
 ### Con Docker
 
 ```bash
