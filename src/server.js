@@ -1709,7 +1709,8 @@ app.get('/api/status/public', (req, res) => {
   // visitante los ve en su hora
   const zone = maintenanceZone(cfg), now = Date.now();
   const maintenances = sites.filter(s => s.public !== false && !s.paused).flatMap(s =>
-    maintenance.occurrences(s.maintenanceWindows, zone, now).map(o => ({ site: s.name, ...o }))
+    // Solo la próxima de cada servicio: una ventana diaria no repite la línea
+    maintenance.occurrences(s.maintenanceWindows, zone, now).slice(0, 1).map(o => ({ site: s.name, ...o }))
   ).sort((a, b) => a.start - b.start).slice(0, 20);
   // Available tags for filter UI (sin las de sitios ocultos)
   const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
