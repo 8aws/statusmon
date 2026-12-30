@@ -8,8 +8,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 ## [Sin publicar]
 
 ### Added
+- **Historial de 90 días en `/status`** — una barra por día en lugar de las últimas comprobaciones (30 días en el móvil). Se guarda como resumen diario en `daily.json`; al actualizar se rellena con lo que quede en el historial.
+- **Botón «Probar»** al dar de alta un servicio, y tipo de servicio elegido con iconos.
+- **Lo caído, arriba** — el panel muestra qué servicios fallan nada más entrar y los pone primero en su grupo.
 - **Zona horaria configurable** (Ajustes → Servidor) para las ventanas de mantenimiento y las fechas de los correos. Sin elegir ninguna se usa la del servidor, como hasta ahora. El editor indica en qué zona están las horas y permite usar la de tu navegador.
 - Las ventanas de mantenimiento pueden cruzar la medianoche (de 23:00 a 01:00).
+
+### Changed
+- **Móvil:** `/status` muestra estado, tiempo de respuesta y uptime; en el panel los nombres salen completos, cada tarjeta lleva esos datos y las acciones están tras «⋯».
+- **Panel más compacto:** las métricas del servidor van en una tira que oculta las que no tienen dato.
 
 ### Fixed
 - **Las comprobaciones van en paralelo** (hasta 25 a la vez): un servicio lento o caído ya no retrasa a los demás ni sus avisos.

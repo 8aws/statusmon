@@ -73,6 +73,7 @@ const netSelf = require('./network/self');
 const netHeartbeat = require('./network/heartbeat');
 const hb = require('./heartbeats');
 const maintenance = require('./maintenance');
+const daily = require('./daily');
 const netVerify = require('./network/verify');
 const { clientIp, socketIp, isPrivateHost } = require('./network/address');
 const registerNetworkRoutes = require('./network/routes');
@@ -86,6 +87,7 @@ const SITES_FILE = path.join(DATA_DIR, 'sites.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const METRICS_FILE = path.join(DATA_DIR, 'metrics.json');
 const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
+const DAILY_FILE = path.join(DATA_DIR, 'daily.json');
 const ALERTS_FILE = path.join(DATA_DIR, 'alerts.json');
 // BACKUPS_DIR defaults INSIDE /data for backwards compat, but should point to a
 // SEPARATE host volume so a loss/corruption of /data doesn't take backups with it.
@@ -602,11 +604,36 @@ function recordEntry(siteId, entry) {
   if (entry.ssl) drop('ssl', e => e.ssl);
   if (entry.redirects) drop('redirects', e => e.redirects);
   h.push(entry);
+  daily.record(dailyStats, siteId, dayOf(entry.ts), entry.up);
   const maxH = loadConfig().maxHistory || 500;
   if (h.length > maxH) history[siteId] = h.slice(-maxH);
 }
 
-function saveHistory(h) { atomicWriteFileSync(HISTORY_FILE, JSON.stringify(h)); }
+function saveHistory(h) {
+  atomicWriteFileSync(HISTORY_FILE, JSON.stringify(h));
+  atomicWriteFileSync(DAILY_FILE, JSON.stringify(dailyStats));
+}
+
+// ─── Resumen diario (90 días) ─────────────────────────────────────
+let dailyStats = {};
+const dayOf = ts => maintenance.dayKey(ts, maintenanceZone(loadConfig()));
+function loadDaily(current) {
+  let store = {};
+  try { store = JSON.parse(fs.readFileSync(DAILY_FILE, 'utf8')) || {}; }
+  catch (e) {
+    if (e.code !== 'ENOENT') {
+      console.error(`[data] daily.json unreadable (${e.message}); recovering`);
+      preserveCorrupt(DAILY_FILE);
+      store = recoverFromBackup('daily.json')?.data || {};
+    }
+  }
+  // Al estrenarlo, lo que aún esté en el historial
+  const zone = maintenanceZone(loadConfig()); // una vez, no por registro
+  Object.entries(current).forEach(([id, entries]) => {
+    if (!store[id]) entries.forEach(e => daily.record(store, id, maintenance.dayKey(e.ts, zone), e.up));
+  });
+  return store;
+}
 
 function markHistoryDirty() {
   _historyDirty = true;
@@ -1500,6 +1527,7 @@ function scheduleSafetyFlush() {
 // ─── State ────────────────────────────────────────────────────────
 let status = {};
 let history = loadHistory();
+dailyStats = loadDaily(history);
 let checkTimer = null;
 
 function scheduleChecks() {
@@ -1532,7 +1560,8 @@ function detectAnomaly(hist) {
 }
 
 // ─── Maintenance windows helper ────────────────────────────────────
-const maintenanceZone = cfg => maintenance.zoneOr(cfg.timezone);
+// Declaración (no const): el resumen diario la usa al arrancar, antes de esta línea
+function maintenanceZone(cfg) { return maintenance.zoneOr(cfg.timezone); }
 function inMaintenanceWindow(site) {
   return maintenance.isActive(site.maintenanceWindows, maintenanceZone(loadConfig()));
 }
@@ -1547,6 +1576,7 @@ function setHeartbeatStatus(site, result, ts) {
 }
 function recordHeartbeat(site, result, ts) {
   if (!history[site.id]) history[site.id] = [];
+  daily.record(dailyStats, site.id, dayOf(ts), result.up);
   history[site.id].push({ ts, up: result.up, responseTime: null, ttfb: null, statusCode: null, error: result.error, bodySize: null, stack: null, ssl: null, redirects: null });
   const maxH = loadConfig().maxHistory || 500;
   if (history[site.id].length > maxH) history[site.id] = history[site.id].slice(-maxH);
@@ -1557,6 +1587,7 @@ async function runHeartbeat(site) {
   const result = hb.evaluate(site, ts);
   const last = (history[site.id] || []).slice(-1)[0];
   if (result.up === false && (!last || last.up)) recordHeartbeat(site, result, ts);
+  if (result.up === false) daily.markDown(dailyStats, site.id, dayOf(ts));
   setHeartbeatStatus(site, result, ts);
   await handleAlerts(site, result);
 }
@@ -1680,6 +1711,7 @@ app.get('/api/status/public', (req, res) => {
   const tag = req.query.tag || null;
   const { sites } = loadSites();
   const pub = {};
+  const today = dayOf(Date.now());
   Object.entries(status).forEach(([id, s]) => {
     const site = sites.find(si => si.id === id);
     if (!site) return;
@@ -1694,6 +1726,7 @@ app.get('/api/status/public', (req, res) => {
       uptimePct: st?.uptime24h ?? st?.uptimePct ?? null,
       meanResponseTime: st?.mean ?? null,
       lastOutage: st?.currentOutageStreak > 0 ? s.lastCheck : null,
+      days: daily.lastDays(dailyStats, id, today),
       // Last 40 checks for sparkline (up/down only, no sensitive data)
       recentChecks: (history[id] || []).slice(-40).map(e => ({ up: e.up, ts: e.ts })),
     };
@@ -1702,7 +1735,11 @@ app.get('/api/status/public', (req, res) => {
   // Ocultar en la página pública también quita el dato de la respuesta
   const { showUptime, showTtfb } = cfg.statusPage || {};
   Object.values(pub).forEach(s => {
-    if (showUptime === false) s.uptimePct = null;
+    if (showUptime === false) {
+      s.uptimePct = null;
+      // Sin porcentajes: solo sin incidencias, con ellas o caído
+      s.days = s.days.map(d => d == null ? null : d === 100 ? 100 : d >= 95 ? 99 : 0);
+    }
     if (showTtfb === false) s.meanResponseTime = null;
   });
   // Mantenimientos en curso o en las próximas 48 h, como instantes: cada
@@ -1714,7 +1751,18 @@ app.get('/api/status/public', (req, res) => {
   ).sort((a, b) => a.start - b.start).slice(0, 20);
   // Available tags for filter UI (sin las de sitios ocultos)
   const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
-  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances });
+  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances, today });
+});
+
+// Probar un servicio antes de darlo de alta: comprueba y no guarda nada
+app.post('/api/test-check', async (req, res) => {
+  const url = normalizeUrl(req.body?.url);
+  if (!url || /^heartbeat:/i.test(url)) return res.status(400).json({ error: 'Escribe una dirección válida' });
+  const timeout = Math.min(30000, Math.max(1000, parseInt(req.body.timeout) || loadConfig().defaultTimeout || 10000));
+  try {
+    const r = await checkSite({ id: 'test', name: 'test', url, timeout });
+    res.json({ up: r.up, responseTime: r.responseTime, statusCode: r.statusCode, error: r.error, sslDaysLeft: r.ssl?.daysLeft ?? null, url });
+  } catch (e) { res.status(400).json({ error: 'No se pudo probar esa dirección' }); }
 });
 
 // Sites
@@ -1790,7 +1838,7 @@ app.delete('/api/sites/:id', (req, res) => {
   const data = loadSites();
   data.sites = data.sites.filter(s => s.id !== req.params.id);
   saveSites(data);
-  delete status[req.params.id]; delete history[req.params.id]; delete alertState[req.params.id];
+  delete status[req.params.id]; delete history[req.params.id]; delete dailyStats[req.params.id]; delete alertState[req.params.id];
   saveAlertState();
   hb.remove(req.params.id);
   saveHistory(history);
@@ -2401,12 +2449,14 @@ app.delete('/api/history/:id', (req, res) => {
     // Backup first, then clear all
     const backup = createBackup('pre-clear-all');
     history = {};
+    dailyStats = {};
     saveHistory(history);
     res.json({ ok: true, backup: backup.name });
   } else {
     if (!history[id]) return res.status(404).json({ error: 'Not found' });
     const backup = createBackup(`pre-clear-${id}`);
     history[id] = [];
+    delete dailyStats[id];
     saveHistory(history);
     res.json({ ok: true, backup: backup.name });
   }

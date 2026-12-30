@@ -47,6 +47,12 @@ function minutes(text) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
 }
 
+// 'AAAA-MM-DD' del instante en esa zona
+function dayKey(ts, timeZone) {
+  const p = parts(ts, timeZone);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day)).toISOString().slice(0, 10);
+}
+
 // Intervalos [start, end) que no han terminado y empiezan antes de now + horizon
 function occurrences(windows, timeZone, now = Date.now(), horizon = 2 * DAY) {
   if (!Array.isArray(windows) || !windows.length) return [];
@@ -71,4 +77,4 @@ function occurrences(windows, timeZone, now = Date.now(), horizon = 2 * DAY) {
 const isActive = (windows, timeZone, now = Date.now()) =>
   occurrences(windows, timeZone, now, 1).some(o => o.start <= now);
 
-module.exports = { occurrences, isActive, isZone, zoneOr, serverZone };
+module.exports = { dayKey, occurrences, isActive, isZone, zoneOr, serverZone };

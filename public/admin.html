@@ -70,22 +70,23 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 #maintBanner.show{display:block}
 
 /* ── NAS Bar ── */
-#nasBar{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:20px}
-.nas-card{background:var(--s1);border:1px solid var(--border);border-radius:9px;padding:12px 14px}
-.nas-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;margin-bottom:5px}
-.nas-val{font-family:var(--sans);font-size:18px;font-weight:700;color:var(--text);line-height:1}
-.nas-sub{font-size:10px;color:var(--muted);margin-top:3px}
-.nas-bar-wrap{height:3px;background:var(--faint);border-radius:2px;margin-top:8px;overflow:hidden}
+.nas-strip,#nasBar{display:flex;flex-wrap:wrap;gap:6px 24px;background:var(--s1);border:1px solid var(--border);border-radius:9px;padding:9px 14px;margin-bottom:8px}
+.nas-card{display:flex;align-items:center;gap:7px;min-width:0}
+.nas-card.no-data,#nasBar.no-data{display:none!important}
+.nas-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+.nas-val{font-family:var(--sans);font-size:13px;font-weight:700;color:var(--text);line-height:1}
+.nas-sub{font-size:10px;color:var(--muted)}
+.nas-bar-wrap{width:44px;height:3px;background:var(--faint);border-radius:2px;overflow:hidden}
 .nas-bar{height:100%;border-radius:2px;background:var(--up);transition:width .6s}
 .nas-bar.warn{background:var(--warn)}.nas-bar.hot{background:var(--down)}
 
 /* ── Summary ── */
-.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:20px}
-.stat{background:var(--s1);border:1px solid var(--border);border-radius:9px;padding:13px 15px}
-.stat-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;margin-bottom:6px}
-.stat-val{font-family:var(--sans);font-size:22px;font-weight:800;color:var(--text);line-height:1}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.stat{background:var(--s1);border:1px solid var(--border);border-radius:9px;padding:8px 14px}
+.stat-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;margin-bottom:3px}
+.stat-val{font-family:var(--sans);font-size:18px;font-weight:800;color:var(--text);line-height:1}
 .stat-val.green{color:var(--up)}.stat-val.red{color:var(--down)}
-.stat-sub{font-size:9px;color:var(--muted);margin-top:4px}
+.stat-sub{font-size:9px;color:var(--muted);margin-top:2px}
 
 /* ── Group headers ── */
 .group-header{display:flex;align-items:center;gap:10px;margin:16px 0 8px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;cursor:pointer;user-select:none;transition:color .15s}
@@ -126,6 +127,19 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .sparkline{display:flex;align-items:flex-end;gap:1.5px;height:22px}
 .sp-bar{flex:1;border-radius:1px;min-height:2px}.sp-bar.up{background:var(--up);opacity:.45}.sp-bar.down{background:var(--down);opacity:.85}
 .row-actions{display:flex;gap:5px}
+.type-pick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.type-btn{display:flex;flex-direction:column;align-items:center;gap:5px;background:var(--s2);border:1px solid var(--border2);border-radius:9px;color:var(--muted);font-family:var(--mono);font-size:11px;padding:9px 4px;cursor:pointer;transition:.15s}
+.type-btn i{font-size:19px;color:var(--kc)}
+.type-btn[aria-pressed="true"]{color:var(--text);border-color:var(--kc);background:color-mix(in srgb,var(--kc) 14%,transparent)}
+.test-result{font-size:12px;margin-top:8px;word-break:break-word}
+.test-result.ok{color:var(--up)}.test-result.ko{color:var(--down)}
+.down-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;background:var(--down2);border:1px solid var(--down);border-radius:9px;padding:10px 14px;margin-bottom:10px;color:var(--down);font-size:12px;font-weight:600}
+.down-bar button{font-family:var(--mono);font-size:12px;background:var(--s1);color:var(--text);border:1px solid var(--border2);border-radius:14px;padding:4px 11px;cursor:pointer}
+.down-bar button:hover{border-color:var(--down)}
+.row-meta,.icon-btn.row-more{display:none}
+.row-meta{font-size:11px;color:var(--muted);margin-top:3px}
+.row-meta b{font-weight:600;color:var(--text)}
+.row-meta b.ok{color:var(--up)}.row-meta b.ko{color:var(--down)}
 .icon-btn{background:transparent;border:1px solid var(--border2);color:var(--muted);width:26px;height:26px;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px;transition:.15s;flex-shrink:0}
 .icon-btn .ti{font-size:15px}.btn-icon .ti{font-size:16px}.refresh-btn .ti{font-size:13px}
 .grp-chev .ti{font-size:11px;vertical-align:-1px}
@@ -325,7 +339,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .btn-danger:hover{opacity:.88}
 
 /* Metrics accordion */
-.met-toggle{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--s1);border:1px solid var(--border);border-radius:9px;cursor:pointer;transition:.15s;user-select:none;gap:8px}
+.met-toggle{display:flex;align-items:center;justify-content:space-between;padding:7px 14px;background:var(--s1);border:1px solid var(--border);border-radius:9px;cursor:pointer;transition:.15s;user-select:none;gap:8px}
 .met-toggle:hover{border-color:var(--border2);background:var(--s2)}
 .met-toggle.is-open{border-radius:9px 9px 0 0;border-bottom-color:var(--faint)}
 .met-toggle-icon{font-size:10px;transition:transform .25s;color:var(--muted)}
@@ -391,8 +405,6 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 @media(max-width:900px){
   .site-row{grid-template-columns:18px 9px 1fr 80px auto}
   .site-row .sparkline-wrap,.site-row .col-c:nth-child(6),.site-row .col-c:nth-child(7){display:none}
-  #nasBar{grid-template-columns:repeat(2,1fr)}
-  .summary{grid-template-columns:repeat(2,1fr)}
   .sg-4{grid-template-columns:repeat(2,1fr)}
   .pct-grid{grid-template-columns:repeat(2,1fr)}
   .detail-title{font-size:18px}
@@ -400,9 +412,22 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 @media(max-width:560px){
   .site-row{grid-template-columns:18px 9px 1fr auto}
   .site-row .col-c{display:none}
+  .site-row{gap:8px;padding:10px 10px 10px 8px}
+  .row-meta{display:block}
+  .site-row .health-badge,.site-row .trend-arrow{display:none}
+  .site-info .name{white-space:normal}
+  .icon-btn.row-more{display:flex;width:34px;height:34px}
+  .row-actions{display:none;grid-column:1/-1;justify-content:flex-end;gap:10px;border-top:1px solid var(--faint);padding-top:8px}
+  .row-actions .icon-btn{width:44px;height:36px}
+  .site-row.actions-open .row-actions{display:flex}
   .sg-3{grid-template-columns:1fr 1fr}
   .sg-2{grid-template-columns:1fr}
-  header{padding:16px 0 14px}
+  header{padding:16px 0 14px;margin-bottom:14px}
+  .summary{grid-template-columns:repeat(4,1fr);gap:6px}
+  .stat{padding:7px 8px}
+  .stat-label{letter-spacing:.02em;font-size:8px}
+  .stat-sub{display:none}
+  .nas-sub,.nas-bar-wrap{display:none}
   .wrap{padding:0 14px calc(60px + var(--safe-bottom))}
   .logo h1{font-size:16px}
   /* iOS: prevent auto-zoom on input focus (requires font-size ≥ 16px) */
@@ -435,9 +460,6 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
   .modal-bg{padding:12px}
   .modal{padding:20px 14px}
 
-  /* Summary + NAS — ensure 2-col (already set at 900px, just confirm) */
-  .summary{grid-template-columns:repeat(2,1fr)}
-  #nasBar{grid-template-columns:repeat(2,1fr)}
 
   /* Drag handle — visually hidden on touch (pointer events kept for bulk-checkbox) */
   .drag-handle{color:transparent;font-size:0;width:12px}
@@ -507,15 +529,16 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 
 <!-- LIST VIEW -->
 <div id="listView">
-  <div id="nasBar">
-    <div class="nas-card" id="nas-ram"><div class="nas-label">RAM</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
-    <div class="nas-card" id="nas-cpu"><div class="nas-label">CPU</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
-    <div class="nas-card" id="nas-disk"><div class="nas-label">Disco /</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
-    <div class="nas-card" id="nas-load"><div class="nas-label">Carga</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
+  <div id="downBar" class="down-bar" role="status" style="display:none"></div>
+  <div id="nasBar" class="no-data">
+    <div class="nas-card no-data" id="nas-ram"><div class="nas-label">RAM</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
+    <div class="nas-card no-data" id="nas-cpu"><div class="nas-label">CPU</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
+    <div class="nas-card no-data" id="nas-disk"><div class="nas-label">Disco /</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
+    <div class="nas-card no-data" id="nas-load"><div class="nas-label">Carga</div><div class="nas-val">–</div><div class="nas-sub">–</div><div class="nas-bar-wrap"><div class="nas-bar" style="width:0%"></div></div></div>
   </div>
 
   <!-- ── Metrics accordion ─────────────────────────────────── -->
-  <div id="metricsAccordion" style="margin-bottom:16px">
+  <div id="metricsAccordion" style="margin-bottom:8px">
     <div id="met-toggle" class="met-toggle" onclick="toggleMetricsAccordion()">
       <div class="met-toggle-lbl">
         <span><i class="ti ti-chart-bar" style="font-size:14px;vertical-align:-2px"></i></span>
@@ -1217,8 +1240,14 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
     <h2>Nuevo servicio</h2>
     <div class="field"><label>Nombre</label><input id="newName" placeholder="Mi app"></div>
     <div class="field">
-      <label>Tipo de check</label>
-      <select id="newType" onchange="updateUrlHint()" style="width:100%;padding:7px 10px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:13px">
+      <label id="newTypeLabel">Tipo de check</label>
+      <div class="type-pick" role="group" aria-labelledby="newTypeLabel">
+        <button type="button" class="type-btn kind-web" data-type="http" onclick="pickType(this.dataset.type)"><i class="ti ti-world"></i>Web</button>
+        <button type="button" class="type-btn kind-tcp" data-type="tcp" onclick="pickType(this.dataset.type)"><i class="ti ti-plug-connected"></i>Puerto TCP</button>
+        <button type="button" class="type-btn kind-ssl" data-type="ssl" onclick="pickType(this.dataset.type)"><i class="ti ti-certificate"></i>Certificado</button>
+        <button type="button" class="type-btn kind-task" data-type="heartbeat" onclick="pickType(this.dataset.type)"><i class="ti ti-clock-check"></i>Tarea</button>
+      </div>
+      <select id="newType" hidden>
         <option value="http">HTTP / HTTPS</option>
         <option value="tcp">TCP Port</option>
         <option value="ssl">Monitor SSL</option>
@@ -1255,7 +1284,9 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
         <input id="tagField" placeholder="producción, web...">
       </div>
     </div>
+    <div id="newTestResult" class="test-result" role="status"></div>
     <div class="modal-actions">
+      <button type="button" class="btn-cancel" id="newTestBtn" onclick="testSite()" style="margin-right:auto"><i class="ti ti-player-play"></i> Probar</button>
       <button class="btn-cancel" onclick="closeModal()">Cancelar</button>
       <button class="btn" onclick="addSite()">Añadir</button>
     </div>
@@ -1482,7 +1513,6 @@ function applyNasVisibility(){
   const keys={ram:uiCfg.nasRam,cpu:uiCfg.nasCpu,disk:uiCfg.nasDisk,load:uiCfg.nasLoad};
   let visible=0;
   Object.entries(map).forEach(([k,id])=>{const el=document.getElementById(id);const show=keys[k];el.style.display=show?'':'none';if(show)visible++;});
-  bar.style.gridTemplateColumns=`repeat(${Math.max(1,visible)},1fr)`;
 }
 
 function switchTab(name){
@@ -2192,6 +2222,9 @@ function updateUrlHint(){
   document.getElementById('newUrl').placeholder=h.placeholder;
   document.getElementById('newUrlHint').textContent=h.hint;
   const isHb=type==='heartbeat';
+  document.querySelectorAll('.type-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.type===type));
+  document.getElementById('newTestBtn').style.display=isHb?'none':'';
+  showTest('');
   toggleCollapse('newHbFields',isHb);toggleCollapse('newUrlField',!isHb);toggleCollapse('newTimeoutField',!isHb);
 }
 // ─── Tareas (heartbeat) ────────────────────────────────────────────
@@ -2229,6 +2262,30 @@ async function rotatePingToken(id){
   site.pingToken=d.pingToken;renderPingBox(site);
   showToast('URL de ping nueva generada','ok');
 }
+function pickType(type){document.getElementById('newType').value=type;updateUrlHint();}
+// Admite el nombre del equipo sin «tcp://» ni «ssl://»
+function newUrlValue(type){
+  const url=document.getElementById('newUrl').value.trim();
+  if(!url||(type!=='tcp'&&type!=='ssl')||url.startsWith(type+'://'))return url;
+  return type+'://'+url.replace(/^https?:\/\//,'');
+}
+function showTest(text,cls=''){const el=document.getElementById('newTestResult');el.textContent=text;el.className='test-result '+cls;}
+async function testSite(){
+  const type=document.getElementById('newType').value,url=newUrlValue(type);
+  if(!url)return showTest('Escribe primero la dirección','ko');
+  const btn=document.getElementById('newTestBtn');btn.disabled=true;showTest('Probando…');
+  try{
+    const res=await apiFetch('/api/test-check',{method:'POST',headers:authHeaders(),body:JSON.stringify({url,timeout:document.getElementById('newTimeout').value})});
+    const r=await res.json();
+    // Si mientras tanto se cambió la dirección, este resultado ya no vale
+    if(newUrlValue(document.getElementById('newType').value)!==url)return showTest('');
+    if(!res.ok)return showTest(r.error||'No se pudo probar','ko');
+    const detail=[r.statusCode?'HTTP '+r.statusCode:'',r.up?fmt(r.responseTime):r.error,r.sslDaysLeft!=null?`certificado: ${r.sslDaysLeft} días`:''].filter(Boolean).join(' · ');
+    showTest(`${r.up?'✓ Responde':'✗ No responde'} — ${detail}`,r.up?'ok':'ko');
+  }catch{showTest('No se pudo probar','ko');}
+  finally{btn.disabled=false;}
+}
+document.getElementById('newUrl').addEventListener('input',()=>showTest(''));
 function openModal(){
   pendingTags=[];renderTagChips();
   document.getElementById('newType').value='http';
@@ -2249,9 +2306,7 @@ async function addSite(){
   const every=getSpan('newEvery');
   if(!name||(!url&&!isHb))return alert(isHb?'El nombre es obligatorio':'Nombre y URL son obligatorios');
   if(isHb&&!(every>=60))return alert('Indica cada cuánto se ejecuta la tarea (mínimo 1 minuto)');
-  // Auto-prefix URL if user typed a plain hostname/URL without scheme for tcp/ssl
-  if(type==='tcp'&&!url.startsWith('tcp://'))url='tcp://'+url.replace(/^https?:\/\//,'');
-  if(type==='ssl'&&!url.startsWith('ssl://'))url='ssl://'+url.replace(/^https?:\/\//,'');
+  url=newUrlValue(type);
   // Capture any remaining tag in field
   const tagField=document.getElementById('tagField');
   if(tagField.value.trim()){pendingTags.push(tagField.value.trim());tagField.value='';}
@@ -2373,6 +2428,13 @@ async function fetchSiteData(id){
 // ─── NAS ───────────────────────────────────────────────────────────
 function renderNas(){
   applyNasVisibility();
+  fillNas();
+  // Lo que no tiene dato no ocupa sitio
+  let shown=0;
+  document.querySelectorAll('#nasBar .nas-card').forEach(c=>{const empty=c.querySelector('.nas-val').textContent.trim()==='–';c.classList.toggle('no-data',empty);if(!empty&&c.style.display!=='none')shown++;});
+  document.getElementById('nasBar').classList.toggle('no-data',!shown);
+}
+function fillNas(){
   const r=nasData.ram;
   if(r&&uiCfg.nasRam){const cls=r.usedPct>85?'hot':r.usedPct>70?'warn':'';const card=document.getElementById('nas-ram');card.className=`nas-card`;card.innerHTML=`<div class="nas-label">RAM</div><div class="nas-val">${fmtRam(r.used)}</div><div class="nas-sub">${fmtRam(r.total)} total · ${fmtRam(r.free)} libre</div><div class="nas-bar-wrap"><div class="nas-bar ${cls}" style="width:${r.usedPct}%"></div></div>`;}
   const c=nasData.cpu;
@@ -2477,6 +2539,15 @@ async function reorderSites(fromId,toId){
   }
 }
 
+// ─── Lo caído ──────────────────────────────────────────────────────
+// En mantenimiento no cuenta como incidencia, igual que en /status
+const isDown=s=>!s.paused&&!s.maintenance&&!statusMap[s.id]?.maintenance&&statusMap[s.id]?.up===false;
+function renderDownBar(){
+  const list=sites.filter(isDown),bar=document.getElementById('downBar');
+  bar.style.display=list.length?'':'none';
+  bar.innerHTML=list.length?`<span><i class="ti ti-alert-circle"></i> ${list.length} caído${list.length>1?'s':''}:</span>`+list.map(s=>`<button type="button" onclick="showDetail('${s.id}')">${esc(s.name)}</button>`).join(''):'';
+}
+
 // ─── List render ───────────────────────────────────────────────────
 function renderList(){
   let up=0,down=0,paused=0,ttfbs=[];
@@ -2487,6 +2558,7 @@ function renderList(){
   document.getElementById('s-down').textContent=down;
   document.getElementById('s-ttfb').textContent=fmt(avgTtfb);
   renderKindFilter();
+  renderDownBar();
   if(!sites.length){document.getElementById('sitesGrid').innerHTML='<div class="empty"><h3>Sin servicios</h3><p>Añade tu primer sitio.</p></div>';return;}
 
   // Group by tags
@@ -2500,6 +2572,8 @@ function renderList(){
     if(kindFilter!=='all')filtered=filtered.filter(s=>kindGroup(s)===kindFilter);
     if(!filtered.length)return;
     filtered=sortSites(filtered);
+    // En orden manual lo caído sube dentro de su grupo, sin cambiar el orden guardado
+    if(sortBy==='manual')filtered=[...filtered.filter(isDown),...filtered.filter(s=>!isDown(s))];
     const hasHeader=tag&&allTags.length;
     const collapsed=hasHeader&&collapsedTags.has(tag);
     if(hasHeader)html+=`<div class="group-header${collapsed?' collapsed':''}" data-tag="${(tag||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" onclick="toggleGroupEl(this)"><span class="grp-chev"><i class="ti ti-chevron-down"></i></span>${esc(tag)}<span class="group-count">${filtered.length}</span></div>`;
@@ -2571,6 +2645,19 @@ function hbSummary(site,s){
   if(s?.pending)return`${every} · esperando ${s.lastPing?'el próximo':'el primer'} ping`;
   return every+(s?.message?` · ${esc(s.message)}`:'');
 }
+// Móvil: estado, tiempo y uptime en una línea, y las acciones tras «⋯»
+let openRow=null;
+function rowMeta(site,s,upPct){
+  const up=s?.up;
+  const state=site.paused?'<b>Pausado</b>':up==null?'<b>Pendiente</b>':up?'<b class="ok">OK</b>':'<b class="ko">CAÍDO</b>';
+  const time=isHeartbeat(site)?(s?.lastPing?`ping ${timeAgo(s.lastPing)}`:''):(up&&s.responseTime!=null?fmt(s.responseTime):'');
+  return [state,time,upPct==null?'':`${fmtPct(upPct)} 24h`].filter(Boolean).join(' · ');
+}
+function toggleRowActions(id,e){
+  e.stopPropagation();
+  openRow=openRow===id?null:id;
+  renderList();
+}
 function renderSiteRow(site){
   const s=statusMap[site.id];const st=statsMap[site.id];
   const isPaused=site.paused;
@@ -2604,19 +2691,20 @@ function renderSiteRow(site){
   // Baseline TTFB warning
   const baselineWarn=ttfb&&st?.meanTtfb&&ttfb>st.meanTtfb*1.5;
   const baselineDot=baselineWarn?`<span class="baseline-dot" title="TTFB actual ${fmt(ttfb)} — ${Math.round((ttfb/st.meanTtfb-1)*100)}% sobre la media (${fmt(st.meanTtfb)})">▲</span>`:'';
-  return`<div class="site-row ${cls}${isPrivate?' is-private':''}" data-id="${site.id}" onclick="showDetail('${site.id}')">
+  return`<div class="site-row ${cls}${isPrivate?' is-private':''}${openRow===site.id?' actions-open':''}" data-id="${site.id}" onclick="showDetail('${site.id}')">
     <div class="drag-handle" draggable="true" onclick="event.stopPropagation()" title="Arrastrar para reordenar"><i class="ti ti-grip-vertical"></i></div>
     <div class="row-cb-wrap" onclick="event.stopPropagation()" style="display:none" id="cb-wrap-${site.id}"><input type="checkbox" class="row-cb" id="cb-${site.id}" onchange="onRowCbChange('${site.id}',this.checked)" onclick="event.stopPropagation()"></div>
     <div class="dot ${dotCls}"></div>
     <div class="site-info">
       <div class="name-row">
         ${kindIcon(site)}
-        ${isHb?'':`<img class="fav-img" src="/api/sites/${site.id}/favicon" loading="lazy" onerror="this.style.display='none'" alt="">`}
+        ${isHb?'':`<img class="fav-img" src="/api/sites/${site.id}/favicon" style="display:none" onload="this.style.display=''" alt="">`}
         <span class="name">${esc(site.name)}</span>
         ${healthHtml}
         ${isHb?'':`<span class="trend-arrow ${trend}" title="Tendencia: ${trendTitle}">${trendArrow}</span>`}
       </div>
       <div class="url">${isHb?hbSummary(site,s):esc(site.url)}</div>
+      <div class="row-meta">${rowMeta(site,s,upPct)}</div>
       <div class="tags">${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
@@ -2627,6 +2715,7 @@ function renderSiteRow(site){
     <div class="col-c"><div class="m-val">${s?.lastPing?timeAgo(s.lastPing):'–'}</div><div class="m-lbl">último ping</div></div>`:`<div class="col-c"><div class="m-val ${rtCls(rt,isUp)}">${isPaused?'–':isUp===false&&!rt?'CAÍDO':fmt(rt)}</div><div class="m-lbl">total</div></div>
     <div class="col-c"><div class="m-val ${rtCls(ttfb,isUp)}">${ttfb?fmt(ttfb):'–'}${baselineDot}</div><div class="m-lbl">ttfb${baselineWarn?'<span style="color:var(--warn)"> ▲</span>':''}</div></div>`}
     <div class="col-c"><span class="uptime-pill ${uptimeCls(upPct)}">${fmtPct(upPct)}</span><div class="m-lbl">24h</div></div>
+    <button class="icon-btn row-more" onclick="toggleRowActions('${site.id}',event)" title="Acciones" aria-label="Acciones de ${esc(site.name)}" aria-expanded="${openRow===site.id}"><i class="ti ti-dots"></i></button>
     <div class="row-actions" onclick="event.stopPropagation()">
       <button class="icon-btn" onclick="editSite('${site.id}',event)" title="Editar (pausar y mantenimiento dentro)"><i class="ti ti-pencil"></i></button>
       <button class="icon-btn" onclick="checkNow('${site.id}',event)" title="Comprobar ahora"><i class="ti ti-refresh"></i></button>

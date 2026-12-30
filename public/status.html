@@ -103,13 +103,15 @@ body.hide-ttfb .s-metric.m-time,body.hide-uptime .s-metric.m-up{visibility:hidde
 .uptime-pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600}
 .uptime-pill.great{background:var(--up2);color:var(--up)}.uptime-pill.warn{background:var(--warn2);color:var(--warn)}.uptime-pill.bad{background:var(--down2);color:var(--down)}
 
-/* ── Sparkline checks ── */
-.checks-row{display:flex;gap:2px;margin-top:6px;flex-wrap:wrap}
-.chk{width:10px;height:10px;border-radius:2px;flex-shrink:0;cursor:default;transition:opacity .1s}
-.chk.up{background:var(--up);opacity:.5}
-.chk.down{background:var(--down);opacity:.9}
-.chk.up:hover{opacity:1}
-.chk.down:hover{opacity:1}
+/* ── Historial por días ── */
+.days{padding-top:8px;border-top:1px solid var(--faint);margin-top:4px}
+.days-row{display:flex;gap:2px;height:24px}
+.day{flex:1;min-width:0;border-radius:2px;background:var(--up);opacity:.7}
+.day.some{background:var(--warn)}.day.down{background:var(--down)}.day.none{background:var(--muted);opacity:.18}
+.day:hover{opacity:1}.day.none:hover{opacity:.4}
+.days-cap{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:var(--muted);margin-top:4px}
+.days-cap .from::before{content:'hace 90 días'}
+.days-cap .day-info{color:var(--text)}
 
 /* ── Incidents section ── */
 .incident-card{background:var(--down2);border:1px solid rgba(255,61,107,.3);border-radius:10px;padding:14px 18px;margin-bottom:8px;display:flex;align-items:center;gap:12px}
@@ -145,18 +147,22 @@ footer a:hover{color:var(--text)}
 @media(max-width:600px){
   header{flex-wrap:wrap}
   .header-right{flex-wrap:wrap}
-  .service-card{grid-template-columns:8px 1fr;row-gap:6px}
-  .service-card .s-metric{display:none}
-  .service-card .s-info{grid-column:2}
-  .service-card .s-status-row{grid-column:2;display:flex;gap:12px;align-items:center}
-  .chk{width:8px;height:8px}
+  .service-card{grid-template-columns:8px repeat(3,minmax(0,1fr));row-gap:8px;column-gap:10px;padding:13px 14px}
+  .service-card .s-info{grid-column:2/-1}
+  .service-card .s-metric{text-align:left}
+  .service-card .m-state{grid-column:2}
+  .service-card .m-time{grid-column:3}
+  .service-card .m-up{grid-column:4}
+  /* En el móvil, los últimos 30 días */
+  .day:nth-child(-n+60){display:none}
+  .days-cap .from::before{content:'hace 30 días'}
   .stats-row{grid-template-columns:repeat(2,1fr)}
 }
 /* ── Card styles (applied via data-card-style on body) ── */
 [data-card-style="bordered"] .service-card{border-width:2px}
 [data-card-style="accent-left"] .service-card{border-left-width:4px;border-radius:6px 10px 10px 6px}
 [data-card-style="pill"] .service-card{border-radius:32px;padding:14px 22px}
-[data-card-style="pill"] .checks-row{display:none}
+[data-card-style="pill"] .days{display:none}
 </style>
 <style id="theme-font-style"></style>
 <link rel="apple-touch-icon" href="/icon-180.png">
@@ -306,15 +312,25 @@ async function checkIfLoggedIn() {
 }
 
 // ─── Sparkline ───────────────────────────────────────────────────
-function renderChecks(checks) {
-  if (!checks || !checks.length) return '';
-  const dots = checks.map(c => {
-    const d = new Date(c.ts).toLocaleString('es', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-    return `<div class="chk ${c.up?'up':'down'}" title="${d}: ${c.up?'OK':'CAÍDO'}"></div>`;
+// Una barra por día; `today` viene del servidor, en su zona horaria
+function renderDays(days, today) {
+  if (!days) return '';
+  const base = Date.parse(today + 'T00:00:00Z');
+  const coarse = document.body.classList.contains('hide-uptime');
+  const bars = days.map((pct, i) => {
+    const date = new Date(base - (days.length - 1 - i) * 86400000).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const cls = pct == null ? 'none' : pct === 100 ? 'up' : pct >= 95 ? 'some' : 'down';
+    const text = pct == null ? 'sin datos' : coarse ? { up: 'sin incidencias', some: 'con incidencias', down: 'caído' }[cls] : `${pct}% operativo`;
+    return `<div class="day ${cls}" title="${date}: ${text}"></div>`;
   }).join('');
-  return `<div style="grid-column:1/-1;padding-top:8px;border-top:1px solid var(--faint);margin-top:4px">
-    <div class="checks-row">${dots}</div>
+  return `<div class="days" style="grid-column:1/-1">
+    <div class="days-row" onclick="showDay(event)">${bars}</div>
+    <div class="days-cap"><span class="from"></span><span class="day-info"></span><span>hoy</span></div>
   </div>`;
+}
+// En pantallas táctiles no hay «hover»: al tocar una barra se escribe debajo
+function showDay(e) {
+  if (e.target.classList.contains('day')) e.currentTarget.nextElementSibling.querySelector('.day-info').textContent = e.target.title;
 }
 
 // ─── Load data ────────────────────────────────────────────────────
@@ -439,7 +455,7 @@ function render(data) {
         <div class="url">${isHb ? 'Tarea programada' : esc(s.url)}</div>
         ${tags ? `<div class="tags">${tags}</div>` : ''}
       </div>
-      <div class="s-metric">
+      <div class="s-metric m-state">
         <div class="val ${isMaint ? 'y' : s.up === false ? 'r' : ''}">${isMaint ? '<i class="ti ti-tool"></i> Mantenim.' : s.up == null ? 'Pendiente' : s.up ? 'OK' : 'CAÍDO'}</div>
         <div class="lbl">${timeAgo(s.lastCheck)}</div>
       </div>
@@ -452,7 +468,7 @@ function render(data) {
         <span class="uptime-pill ${uptimeCls(s.uptimePct)}">${fmtPct(s.uptimePct)}</span>
         <div class="lbl">uptime 24h</div>
       </div>
-      ${renderChecks(s.recentChecks)}
+      ${renderDays(s.days, data.today)}
     </div>`;
   }).join('');
 }
