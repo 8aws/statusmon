@@ -1,7 +1,8 @@
 /* ─── Tema Aurora ──────────────────────────────────────────────────
-   Opcional: solo actúa con <html data-skin="aurora">. Lo comparten el panel
-   (/admin, claro y oscuro) y la página pública (/status). Todo sale de las
-   variables de siempre, así que los colores propios de /status mandan. */
+   El tema de serie: actúa con <html data-skin="aurora">, que las páginas ponen
+   salvo que se haya elegido el clásico. Lo comparten el panel (claro y oscuro),
+   la página pública, el acceso, Red y Acerca de. Todo sale de las variables de
+   siempre, así que los colores propios de /status mandan. */
 
 html[data-skin="aurora"]{
   --bg:#eef0ff;--s1:#ffffff;--s2:#f0f1fd;--border:#dcdef7;--border2:#c3c6ee;
@@ -216,3 +217,45 @@ html[data-skin="aurora"] .login-card{border-radius:22px}
   html[data-skin="aurora"] .service-card.down{animation:none}
   html[data-skin="aurora"] .overall-ring{transition:none}
 }
+
+/* ── Acceso (ventana de /status y página suelta) ── */
+html[data-skin="aurora"] .login-overlay{background:color-mix(in srgb,var(--bg) 62%,transparent)}
+html[data-skin="aurora"] :is(.login-card,body[data-page="login"] .card){
+  background:color-mix(in srgb,var(--s1) 86%,transparent);border-color:var(--edge);border-radius:24px;box-shadow:var(--lift);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+}
+html[data-skin="aurora"] body[data-page="login"] .logo h1{color:transparent}
+html[data-skin="aurora"] :is(.login-card input,body[data-page="login"] .field input){border-radius:12px}
+html[data-skin="aurora"] .btn-login{
+  border-radius:12px;background:linear-gradient(120deg,var(--accent),color-mix(in srgb,var(--cyan) 70%,var(--accent)));
+  box-shadow:0 10px 24px -10px var(--accent);
+}
+
+/* ── Red y Acerca de ── */
+html[data-skin="aurora"] body[data-page="net"]{
+  --ink:var(--bg);--ink1:var(--glass);--ink2:var(--s2);--wire:var(--edge);--wire2:var(--border2);
+  --pulse:var(--up);--pulse2:var(--up2);--pulse3:color-mix(in srgb,var(--up) 24%,transparent);
+  --signal:var(--cyan);--signal2:color-mix(in srgb,var(--cyan) 14%,transparent);
+  --fog:var(--muted);--dim:var(--muted);--bright:var(--text);
+}
+html[data-skin="aurora"] body[data-page="net"]::after{content:none}
+html[data-skin="aurora"] body[data-page="net"] :is(.hero h1 em,.counter-val.green),
+html[data-skin="aurora"] body[data-page="about"] .hero h2 span{
+  background:linear-gradient(92deg,var(--accent),var(--cyan),var(--up));
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+}
+html[data-skin="aurora"] body[data-page="net"] :is(.counters,.map-wrap){border-radius:20px;box-shadow:var(--lift)}
+html[data-skin="aurora"] body[data-page="net"] .node-card{border-radius:14px}
+html[data-skin="aurora"] body[data-page="net"] .node-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+html[data-skin="aurora"] body[data-page="about"] :is(.feature,.install-panel,.wizard,.release-card,.badge-section,.stats-bar){
+  border-color:var(--edge);box-shadow:var(--lift);border-radius:18px;
+}
+html[data-skin="aurora"] body[data-page="about"] :is(.feature,.install-panel,.wizard,.release-card,.badge-section,.stat-item){background:var(--glass)}
+html[data-skin="aurora"] body[data-page="about"] .release-card.latest{border-color:color-mix(in srgb,var(--up) 45%,transparent);background:var(--up2)}
+html[data-skin="aurora"] body[data-page="about"] .feature{transition:transform .15s,border-color .15s}
+html[data-skin="aurora"] body[data-page="about"] .feature:hover{transform:translateY(-2px);border-color:var(--accent)}
+html[data-skin="aurora"] body[data-page="about"] .btn-primary{
+  border-radius:12px;background:linear-gradient(120deg,var(--accent),color-mix(in srgb,var(--cyan) 70%,var(--accent)));
+  box-shadow:0 10px 24px -10px var(--accent);
+}
+html[data-skin="aurora"] body[data-page="about"] :is(.btn-secondary,nav){border-color:var(--edge)}

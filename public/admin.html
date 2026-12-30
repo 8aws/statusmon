@@ -399,6 +399,13 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 .tl-time{font-size:10px;color:var(--muted)}
 .tl-title{font-size:12px;font-weight:600;color:var(--text);margin:1px 0}
 .tl-dur{font-size:10px;color:var(--muted)}
+.inc-hint{font-size:10px;color:var(--muted);margin-bottom:4px}
+.inc-row{padding:9px 0;border-bottom:1px solid var(--faint)}
+.inc-row:last-child{border-bottom:none}
+.inc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px}
+.inc-head .open{color:var(--down);font-weight:600}
+.inc-text{font-size:12px;line-height:1.5;margin-top:5px;white-space:pre-line;overflow-wrap:anywhere;color:var(--muted)}
+.inc-row textarea{width:100%;margin:7px 0;resize:vertical;min-height:64px;text-align:left}
 
 /* ── Keyboard shortcut hint ── */
 .kbd-hint{position:fixed;bottom:calc(20px + var(--safe-bottom));right:20px;background:var(--s1);border:1px solid var(--border2);border-radius:10px;padding:12px 16px;font-size:12px;z-index:99;min-width:180px;display:none;box-shadow:0 4px 20px rgba(0,0,0,.2)}
@@ -477,7 +484,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 }
 </style>
 <link rel="stylesheet" href="/aurora.css">
-<script>try{const u=JSON.parse(localStorage.getItem('statusmon_ui')||'{}');if(u.skin==='aurora'){document.documentElement.dataset.skin='aurora';document.documentElement.dataset.theme=u.dark?'dark':'light';}}catch{}</script>
+<script>try{const u=JSON.parse(localStorage.getItem('statusmon_ui')||'{}');if(u.skin!=='classic'){document.documentElement.dataset.skin='aurora';document.documentElement.dataset.theme=u.dark?'dark':'light';}}catch{}</script>
 </head>
 <body>
 <div id="toast"></div>
@@ -677,6 +684,12 @@ textarea.setting-input{resize:vertical;line-height:1.5}
     </div>
     <div id="d-diag-content" style="font-size:12px;color:var(--text)">Ejecutando diagnóstico…</div>
     <div id="d-net-verify" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)"></div>
+  </div>
+  <!-- Incidencias y sus notas -->
+  <div class="chart-card" id="d-incCard" style="display:none;margin-bottom:16px">
+    <div class="chart-title" style="margin-bottom:6px"><span><i class="ti ti-message-2"></i> Incidencias</span></div>
+    <div class="inc-hint" id="d-inc-hint"></div>
+    <div id="d-inc-list"></div>
   </div>
   <div class="sg sg-4" id="d-uptimeRow" style="margin-bottom:16px"></div>
   <div class="chart-card">
@@ -1248,8 +1261,8 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         <div class="settings-section-title collapsible" onclick="toggleSection(this)"><span>Admin · solo en tu navegador</span><i class="ti ti-chevron-down sec-chev"></i></div>
         <div class="sec-content">
           <div class="setting-row">
-            <label for="cfg-skin"><div class="setting-label">Estilo</div><div class="setting-sub">Aurora: más color, más grande</div></label>
-            <select class="setting-input" id="cfg-skin" style="width:130px;text-align:left" onchange="previewSkin(this.value)"><option value="">Clásico</option><option value="aurora">Aurora</option></select>
+            <label for="cfg-skin"><div class="setting-label">Estilo</div><div class="setting-sub">Aurora (de serie) o el de siempre</div></label>
+            <select class="setting-input" id="cfg-skin" style="width:130px;text-align:left" onchange="previewSkin(this.value)"><option value="aurora">Aurora</option><option value="classic">Clásico</option></select>
           </div>
           <div class="setting-row">
             <label for="cfg-dark"><div class="setting-label">Tema oscuro</div></label>
@@ -1264,7 +1277,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         <div class="settings-section-title">Estilo</div>
         <div class="setting-row">
           <label for="sp-skin"><div class="setting-label">Diseño de la página</div><div class="setting-sub">Aurora: portada con anillo, tarjetas en mosaico y luces de fondo</div></label>
-          <select class="setting-input" id="sp-skin" style="width:130px;text-align:left"><option value="">Clásico</option><option value="aurora">Aurora</option></select>
+          <select class="setting-input" id="sp-skin" style="width:130px;text-align:left"><option value="aurora">Aurora</option><option value="classic">Clásico</option></select>
         </div>
       </div>
       <div class="settings-section">
@@ -1647,12 +1660,13 @@ async function checkAuth(){
   }catch{}
 }
 
-async function logout(){
+async function logout(expired){
   // Que la sesión deje de valer también en el servidor
   const t=getToken();
   localStorage.removeItem('sm_token');
   if(t)await fetch('/api/auth/logout',{method:'POST',headers:{'Authorization':'Bearer '+t},keepalive:true}).catch(()=>{});
-  location.href='/status';
+  // Si no se ha cerrado a propósito, se vuelve con la ventana de acceso abierta
+  location.href=expired===true?'/status?login=1':'/status';
 }
 
 // ─── Settings ─────────────────────────────────────────────────────
@@ -1666,12 +1680,12 @@ function loadUiCfg(){
 }
 function applyTheme(){
   document.documentElement.setAttribute('data-theme',uiCfg.dark?'dark':'light');
-  const aurora=uiCfg.skin==='aurora';
+  const aurora=uiCfg.skin!=='classic';
   previewSkin(uiCfg.skin);
   document.getElementById('themeColorMeta').content=aurora?(uiCfg.dark?'#070a1c':'#eef0ff'):uiCfg.dark?'#07080d':'#f4f5fb';
 }
 function previewSkin(skin){
-  if(skin==='aurora')document.documentElement.dataset.skin='aurora';
+  if(skin!=='classic')document.documentElement.dataset.skin='aurora';
   else delete document.documentElement.dataset.skin;
 }
 function applyNasVisibility(){
@@ -1701,7 +1715,7 @@ async function openSettings(){
   }catch{}
   // Sync UI cfg
   document.getElementById('cfg-dark').checked=uiCfg.dark;
-  document.getElementById('cfg-skin').value=uiCfg.skin||'';
+  document.getElementById('cfg-skin').value=uiCfg.skin==='classic'?'classic':'aurora';
   document.getElementById('cfg-nas').checked=uiCfg.nas;
   document.getElementById('cfg-nas-ram').checked=uiCfg.nasRam;
   document.getElementById('cfg-nas-cpu').checked=uiCfg.nasCpu;
@@ -2219,7 +2233,7 @@ function loadStatusPageTab(){
   ['bg','text','accent'].forEach(k=>{_spSet[k]=!!sp[k];setSpColor(k,sp[k]||SP_DEFAULT[k]);});
   document.getElementById('sp-font').value=sp.font||'';
   document.getElementById('sp-title').value=sp.title||'';
-  document.getElementById('sp-skin').value=sp.skin||'';
+  document.getElementById('sp-skin').value=sp.skin==='classic'?'classic':'aurora';
   document.getElementById('sp-show-ttfb').checked=sp.showTtfb!==false;
   document.getElementById('sp-show-uptime').checked=sp.showUptime!==false;
   document.getElementById('sp-show-incidents').checked=sp.showIncidents!==false;
@@ -2449,6 +2463,7 @@ async function showDetail(id){
   currentId=id;
   _currentDetailId=id;
   _timelineOpen=false;
+  _incEdit=null;
   const tlCard=document.getElementById('d-timelineCard');
   if(tlCard)tlCard.style.display='none';
   document.getElementById('listView').style.display='none';
@@ -2631,7 +2646,7 @@ async function apiFetch(url, opts={}){
   const headers = {...(opts.headers||{})};
   if(t) headers['Authorization'] = 'Bearer ' + t;
   const res = await fetch(url, {...opts, headers});
-  if(res.status===401){ logout(); throw new Error('Unauthorized'); }
+  if(res.status===401){ logout(true); throw new Error('Unauthorized'); }
   return res;
 }
 
@@ -3287,6 +3302,7 @@ function renderDetail(){
   document.getElementById('d-url').textContent=isHb?`Tarea · cada ${fmtSpan(site.checkInterval||86400)} · margen ${fmtSpan(site.graceSeconds??Math.round((site.checkInterval||86400)/2))}`:site.url;
   const isPaused=site.paused;
   fillMute(site);
+  loadIncidents();
   const pauseBtn=document.getElementById('d-pauseBtn');
   pauseBtn.innerHTML=isPaused?'<i class="ti ti-player-play"></i> Reanudar':'<i class="ti ti-player-pause"></i> Pausar';
 
@@ -4327,6 +4343,52 @@ function renderTimeline() {
   });
   html += '</ul>';
   body.innerHTML = html;
+}
+
+// ─── Notas en las incidencias ──────────────────────────────────────
+let _incList=[],_incEdit=null,_incAll=false;
+async function loadIncidents(){
+  const id=currentId,card=document.getElementById('d-incCard');
+  if(card.dataset.id!==id){card.dataset.id=id;card.style.display='none';_incEdit=null;_incAll=false;}
+  if(_incEdit!==null)return; // no pisar lo que se está escribiendo
+  try{
+    const r=await apiFetch(`/api/incidents/${id}`);
+    const list=r.ok?await r.json():[];
+    if(id!==currentId||_incEdit!==null)return;
+    _incList=list;drawIncidents();
+  }catch{}
+}
+function drawIncidents(){
+  const card=document.getElementById('d-incCard'),site=sites.find(s=>s.id===currentId);
+  card.style.display=_incList.length&&site?'block':'none';
+  if(!_incList.length||!site)return;
+  document.getElementById('d-inc-hint').textContent=
+    site.public===false?'Este servicio no sale en la página pública: las notas solo se ven aquí.':
+    serverCfg.statusPage?.showIncidents===false?'Las incidencias están ocultas en la página pública: las notas solo se ven aquí.':
+    'Las notas se publican en la página de estado y en su RSS.';
+  const when=ts=>new Date(ts).toLocaleString('es',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const shown=_incAll?_incList:_incList.slice(0,3);
+  document.getElementById('d-inc-list').innerHTML=shown.map(i=>`<div class="inc-row">
+    <div class="inc-head">
+      <span class="${i.end?'':'open'}">${when(i.start)} · ${i.end?'duró '+fmtSpan(Math.max(60,Math.round((i.end-i.start)/1000))):'sigue abierta'}</span>
+      ${_incEdit===i.start?'':`<button class="btn btn-sm" onclick="editIncident(${Number(i.start)})">${i.note?'Editar nota':'Añadir nota'}</button>`}
+    </div>
+    ${_incEdit===i.start?`<textarea class="setting-input" id="inc-note" maxlength="500" placeholder="Qué pasa, qué se está haciendo o qué se arregló" aria-label="Nota de la incidencia">${esc(i.note||'')}</textarea>
+      <button class="btn btn-sm" onclick="saveIncidentNote(${Number(i.start)})">Guardar</button>
+      <button class="btn btn-sm" onclick="editIncident(null)">Cancelar</button>`
+    :i.note?`<div class="inc-text">${esc(i.note)}</div>`:''}
+  </div>`).join('')+(_incList.length>shown.length?`<button class="btn btn-sm" style="margin-top:8px" onclick="_incAll=true;drawIncidents()">Ver las ${_incList.length}</button>`:'');
+}
+function editIncident(start){
+  _incEdit=start;drawIncidents();
+  if(start===null)loadIncidents();else document.getElementById('inc-note')?.focus();
+}
+async function saveIncidentNote(start){
+  const note=document.getElementById('inc-note').value;
+  const r=await apiFetch(`/api/incidents/${currentId}/${start}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({note})});
+  if(!r.ok)return showToast('No se pudo guardar la nota','err');
+  showToast(note.trim()?'Nota guardada':'Nota quitada','ok');
+  editIncident(null);
 }
 
 // ─── SLA export ────────────────────────────────────────────────────

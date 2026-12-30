@@ -39,19 +39,29 @@ function prune(list, now) {
   if (list.length > MAX) list.splice(0, list.length - MAX);
 }
 
+// El aviso que escribe quien administra; vacío lo quita. Devuelve la incidencia
+function setNote(list, id, start, text, now = Date.now()) {
+  const item = list.find(i => i.id === id && i.start === start);
+  if (!item) return null;
+  const note = String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, 500);
+  if (!note) { delete item.note; delete item.noteAt; }
+  else if (note !== item.note) { item.note = note; item.noteAt = now; }
+  return item;
+}
+
 function remove(list, id) {
   fails.delete(id);
   for (let i = list.length - 1; i >= 0; i--) if (list[i].id === id) list.splice(i, 1);
 }
 
 // Las de los servicios dados (id → nombre), de la más reciente a la más antigua.
-// No lleva direcciones ni motivos: es lo que se publica
+// No lleva direcciones ni motivos técnicos: es lo que se publica
 function visible(list, names, { days = 30, limit = 30, now = Date.now() } = {}) {
   return list
     .filter(i => names.has(i.id) && (i.end === null || i.end >= now - days * 86400000))
     .sort((a, b) => b.start - a.start)
     .slice(0, limit)
-    .map(i => ({ key: `${i.id}-${i.start}`, name: names.get(i.id), start: i.start, end: i.end }));
+    .map(i => ({ key: `${i.id}-${i.start}`, name: names.get(i.id), start: i.start, end: i.end, ...(i.note ? { note: i.note, noteAt: i.noteAt || i.start } : {}) }));
 }
 
 const xml = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
@@ -60,6 +70,7 @@ const xml = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, 
 function rss(incidents, { title, link, span }) {
   const events = incidents.flatMap(i => [
     { id: `${i.key}-down`, ts: i.start, title: `🔴 ${i.name}: caído`, text: `${i.name} dejó de responder.` },
+    ...(i.note ? [{ id: `${i.key}-note-${i.noteAt}`, ts: i.noteAt, title: `📝 ${i.name}: aviso`, text: i.note }] : []),
     ...(i.end ? [{ id: `${i.key}-up`, ts: i.end, title: `🟢 ${i.name}: recuperado`, text: `${i.name} vuelve a responder tras ${span(i.end - i.start)}.` }] : []),
   ]).sort((a, b) => b.ts - a.ts).slice(0, 50);
   const items = events.map(e => `    <item>
@@ -82,4 +93,4 @@ ${items}
 `;
 }
 
-module.exports = { track, close, remove, prune, visible, rss };
+module.exports = { track, close, remove, prune, setNote, visible, rss };

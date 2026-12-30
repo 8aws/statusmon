@@ -1363,6 +1363,18 @@ function publicIncidents(sites, tag) {
   return incidentLog.visible(incidents, names);
 }
 
+// Ver las de un servicio y escribirles un aviso (con sesión)
+app.get('/api/incidents/:id', (req, res) => {
+  res.json(incidents.filter(i => i.id === req.params.id).sort((a, b) => b.start - a.start).slice(0, 20));
+});
+app.put('/api/incidents/:id/:start', (req, res) => {
+  if (typeof req.body?.note !== 'string') return res.status(400).json({ error: 'Falta el texto' });
+  const item = incidentLog.setNote(incidents, req.params.id, Number(req.params.start), req.body.note);
+  if (!item) return res.status(404).json({ error: 'Not found' });
+  saveIncidents();
+  res.json(item);
+});
+
 async function handleAlerts(site, result) {
   trackIncident(site, result);
   if (result.up === null) return;        // heartbeat pendiente: ni caído ni recuperado
@@ -2081,6 +2093,10 @@ app.get('/api/status/public', (req, res) => {
   const cfg = loadConfig();
   // Ocultar en la página pública también quita el dato de la respuesta
   const { showUptime, showTtfb, showIncidents } = cfg.statusPage || {};
+  if (showIncidents !== false) Object.entries(pub).forEach(([id, s]) => {
+    const open = s.up === false && incidents.find(i => i.id === id && i.end === null);
+    if (open) s.incident = { since: open.start, note: open.note || null };
+  });
   Object.values(pub).forEach(s => {
     if (showUptime === false) {
       s.uptimePct = null;

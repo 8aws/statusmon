@@ -10,7 +10,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Al actualizar tendrás que iniciar sesión una vez.
 
 ### Added
-- **Tema Aurora** (opcional, en Ajustes → Apariencia) para el panel y para `/status`: fondo de luces que cambia con el estado, iconos grandes y, en la página pública, anillo de servicios operativos y tarjetas en mosaico.
+- **Tema Aurora**: fondo de luces que cambia con el estado, iconos grandes y, en la página pública, anillo de servicios operativos y tarjetas en mosaico.
+- **Notas en las incidencias** — desde el detalle del servicio; se publican en `/status` y en el RSS.
 - **Modo pantalla** (`/pantalla`) para una tablet o una tele: todos los servicios a la vez, sin desplazar, y aviso claro si se pierde la conexión. Con el enlace de Ajustes → Datos se ven también los ocultos.
 - **Avisos del servidor** — disco, memoria y CPU al límite, por los mismos canales que los servicios (Ajustes → Notificaciones).
 - **Dependencias entre servicios** — «depende de»: si cae el router o el proxy, avisa solo él, y el panel dice por quién cae cada uno.
@@ -32,6 +33,7 @@ Al actualizar tendrás que iniciar sesión una vez.
 - Las ventanas de mantenimiento pueden cruzar la medianoche (de 23:00 a 01:00).
 
 ### Changed
+- **Aurora es el diseño de serie** en el panel, `/status`, el acceso, Red y Acerca de. El de siempre se recupera en Ajustes → Apariencia → «Clásico» (uno para el panel y otro para la página pública).
 - **La página pública ya no muestra las direcciones** de los servicios. Se recuperan en Ajustes → Apariencia → «Mostrar direcciones», siempre sin usuario, contraseña ni parámetros.
 - Las insignias `/badge/…` se piden por nombre, id o equipo completo, no por un trozo cualquiera de la dirección.
 - **Gráficas del panel** en línea: un pico aislado se recorta y se marca en vez de aplastar el resto.
@@ -39,6 +41,8 @@ Al actualizar tendrás que iniciar sesión una vez.
 - **Panel más compacto:** las métricas del servidor van en una tira que oculta las que no tienen dato.
 
 ### Fixed
+- Al caducar la sesión, el panel no abría la ventana de acceso.
+- La incidencia activa de `/status` contaba el tiempo desde la última comprobación; ahora, desde que empezó la caída.
 - Las insignias `/badge/…` podían quedarse con un estado antiguo en los navegadores que ya habían abierto StatusMon.
 - **Las comprobaciones van en paralelo** (hasta 25 a la vez): un servicio lento o caído ya no retrasa a los demás ni sus avisos.
 - **Los avisos sobreviven a un reinicio** — no se repite el «caído», el «recuperado» llega aunque el servicio volviera con StatusMon apagado y un aviso sin entregar se reintenta al arrancar.
