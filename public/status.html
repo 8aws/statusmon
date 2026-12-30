@@ -127,6 +127,21 @@ body.hide-ttfb .s-metric.m-time,body.hide-uptime .s-metric.m-up{visibility:hidde
 .inc-since{font-size:12px;color:var(--muted);margin-top:2px}
 .inc-note,.past-note{font-size:12px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .inc-note{margin-top:6px;color:var(--text)}
+
+/* ── Avisos publicados a mano ── */
+.notice{--nc:var(--accent);background:var(--s1);border:1px solid var(--border2);border-left:4px solid var(--nc);border-radius:10px;padding:14px 18px;margin-bottom:8px}
+.notice.incident{--nc:var(--down)}.notice.maintenance{--nc:var(--warn)}.notice.ended{--nc:var(--up)}
+.notice-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.notice-title{font-family:var(--sans);font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.notice-state{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--nc);border:1px solid var(--nc);border-radius:4px;padding:1px 6px}
+.notice-when{font-size:11px;color:var(--muted);margin-top:4px}
+.notice-text{font-size:12px;line-height:1.55;margin-top:8px;color:var(--text);white-space:pre-line;overflow-wrap:anywhere}
+.notice-update{font-size:12px;line-height:1.5;margin-top:8px;padding-top:8px;border-top:1px solid var(--faint);white-space:pre-line;overflow-wrap:anywhere}
+.notice-update time{display:block;font-size:10px;color:var(--muted)}
+.subscribe-bar{display:none;justify-content:flex-end;align-items:center;gap:10px;margin:-4px 0 14px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.subscribe-bar button{background:none;border:1px solid var(--border2);border-radius:20px;color:var(--text);font-family:var(--mono);font-size:11px;padding:6px 14px;cursor:pointer}
+.subscribe-bar button:hover{border-color:var(--accent)}
+.subscribe-bar button[aria-pressed="true"]{border-color:var(--up);color:var(--up)}
 .past-note{grid-column:2/-1;color:var(--muted)}
 
 /* ── Login modal ── */
@@ -217,6 +232,14 @@ footer a:hover{color:var(--text)}
     </div>
   </div>
 
+  <div class="subscribe-bar" id="subscribeBar">
+    <span id="subscribeMsg" role="status"></span>
+    <button type="button" id="subscribeBtn" aria-pressed="false" onclick="toggleSubscribe()"></button>
+  </div>
+
+  <!-- Avisos publicados -->
+  <div id="notices" style="display:none;margin-bottom:14px"></div>
+
   <!-- Upcoming maintenance banner -->
   <div id="maint-upcoming" style="display:none;margin-bottom:14px;background:rgba(201,122,0,.12);border:1px solid rgba(201,122,0,.4);border-radius:10px;padding:12px 16px">
     <div style="font-weight:700;margin-bottom:4px;font-family:var(--sans);font-size:13px"><i class="ti ti-tool"></i> Mantenimiento programado</div>
@@ -243,6 +266,11 @@ footer a:hover{color:var(--text)}
   <!-- Services list -->
   <div class="section-title" id="servicesTitle" style="display:none">Servicios</div>
   <div id="servicesList"><div style="text-align:center;padding:60px 20px;color:var(--muted)">Cargando…</div></div>
+
+  <section id="pastNotices" style="display:none;margin-top:36px">
+    <div class="section-title">Avisos anteriores</div>
+    <div id="pastNoticesList"></div>
+  </section>
 
   <section id="historySection" style="display:none;margin-top:36px">
     <div class="section-title" style="display:flex;justify-content:space-between;gap:10px">
@@ -420,6 +448,8 @@ function render(data) {
   document.getElementById('overall-ring').style.setProperty('--pct', counted ? up.length / counted * 100 : 100);
   document.documentElement.dataset.state = data.maintenanceMode ? 'maint' : down.length ? 'down' : 'ok';
   renderIncidents(data.incidents);
+  renderNotices(data.announcements || []);
+  renderSubscribe(data.subscribe);
   if (data.maintenanceMode) {
     overall.className = 'overall maint';
     document.getElementById('overall-title').innerHTML = `<i class="ti ti-tool"></i> ${_t('Mantenimiento en curso')}`;
@@ -633,6 +663,74 @@ async function applyStatusTheme() {
     document.body.classList.toggle('hide-ttfb', t.showTtfb === false);
     document.body.classList.toggle('hide-uptime', t.showUptime === false);
   } catch(e) { /* non-fatal — theme is cosmetic */ }
+}
+
+// ─── Avisos publicados a mano ─────────────────────────────────────
+function renderNotices(list) {
+  const when = ts => new Date(ts).toLocaleString(I18N.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const STATES = { scheduled: _t('Programado'), active: _t('En curso'), ended: _t('Terminado') };
+  const KIND_ICON = { info: 'ti-speakerphone', incident: 'ti-alert-triangle', maintenance: 'ti-tool' };
+  const card = a => `
+    <div class="notice ${a.kind} ${a.state}">
+      <div class="notice-head">
+        <i class="ti ${KIND_ICON[a.kind] || KIND_ICON.info}"></i>
+        <span class="notice-title">${esc(a.title)}</span>
+        ${a.state === 'active' && a.kind === 'info' && !a.end ? '' : `<span class="notice-state">${STATES[a.state]}</span>`}
+      </div>
+      <div class="notice-when">${a.end ? `${when(a.start)} – ${when(a.end)}` : when(a.start)}${a.services.length ? ' · ' + a.services.map(esc).join(', ') : ''}</div>
+      ${a.text ? `<div class="notice-text">${esc(a.text)}</div>` : ''}
+      ${[...a.updates].reverse().map(u => `<div class="notice-update"><time>${when(u.ts)}</time>${esc(u.text)}</div>`).join('')}
+    </div>`;
+  const current = list.filter(a => a.state !== 'ended');
+  const past = list.filter(a => a.state === 'ended');
+  document.getElementById('notices').style.display = current.length ? 'block' : 'none';
+  document.getElementById('notices').innerHTML = current.map(card).join('');
+  document.getElementById('pastNotices').style.display = past.length ? 'block' : 'none';
+  document.getElementById('pastNoticesList').innerHTML = past.map(card).join('');
+}
+
+// ─── Suscripción a los avisos ─────────────────────────────────────
+// Push del navegador: no se pide correo ni ningún otro dato
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const subscribed = () => localStorage.getItem('sm_subscribed') === '1';
+function paintSubscribe() {
+  const on = subscribed();
+  const btn = document.getElementById('subscribeBtn');
+  btn.setAttribute('aria-pressed', on);
+  btn.innerHTML = `<i class="ti ${on ? 'ti-bell-check' : 'ti-bell'}"></i> ${on ? _t('Avisos activados · quitar') : _t('Recibir avisos')}`;
+}
+function renderSubscribe(open) {
+  document.getElementById('subscribeBar').style.display = open && canPush ? 'flex' : 'none';
+  if (open && canPush) paintSubscribe();
+}
+async function toggleSubscribe() {
+  const btn = document.getElementById('subscribeBtn'), msg = document.getElementById('subscribeMsg');
+  const call = async (method, body) => {
+    const r = await fetch('/api/visitor/subscription', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || _t('No se ha podido'));
+  };
+  btn.disabled = true; msg.textContent = '';
+  try {
+    await navigator.serviceWorker.register('/sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (subscribed()) {
+      // Solo se borra de la lista de visitantes: el navegador puede usarla también en el panel
+      if (sub) await call('DELETE', { endpoint: sub.endpoint });
+      localStorage.removeItem('sm_subscribed');
+    } else {
+      if (await Notification.requestPermission() !== 'granted') throw new Error(_t('El navegador no permite las notificaciones'));
+      if (!sub) {
+        const { publicKey } = await fetch('/api/visitor/key').then(r => r.json());
+        const raw = atob(publicKey.replace(/-/g, '+').replace(/_/g, '/'));
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+      }
+      await call('POST', sub.toJSON());
+      localStorage.setItem('sm_subscribed', '1');
+    }
+  } catch (e) { msg.textContent = e.message; }
+  btn.disabled = false;
+  paintSubscribe();
 }
 
 // ─── Upcoming maintenance banner ─────────────────────────────────

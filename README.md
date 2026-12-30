@@ -144,6 +144,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── metrics.json         # Métricas del servidor (RAM, CPU, disco)
 ├── daily.json           # Resumen por día (historial de 90 días)
 ├── incidents.json       # Incidencias y sus notas
+├── announcements.json   # Avisos y mantenimientos publicados a mano
 ├── alerts.json          # Avisos enviados y pendientes
 ├── state.json           # Lo que StatusMon recuerda entre reinicios
 ├── sessions.json        # Sesiones abiertas (no va en los backups)
@@ -151,6 +152,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── .sessionkey          # Clave que firma las sesiones (generada automáticamente)
 ├── .vapid.json          # Claves VAPID para Web Push (generadas automáticamente)
 ├── .push-subs.json      # Suscripciones Web Push activas
+├── .public-subs.json    # Las de los visitantes de la página pública
 ├── peers.json           # Nodos conocidos de la red
 ├── .nodekey             # Identidad de este nodo en la red (generada automáticamente)
 ├── favicons/            # Caché de favicons de los sitios
@@ -241,6 +243,12 @@ docker run --rm -v statusmon_data:/data -v $(pwd):/backup alpine \
 En **Ajustes → Notificaciones** se elige el canal general; cada servicio puede tener el suyo en **Editar → Avanzado**.
 
 Con **ntfy**, escribe la URL de tu canal (`https://ntfy.sh/mi-canal` o la de tu servidor). El título y las etiquetas se ponen solos. La prioridad elegida, de 1 a 5, es la de las caídas: los avisos menos graves nunca la superan.
+
+### Avisos en la página pública
+
+El botón del altavoz del panel publica lo que quieras contar en `/status` (y en su RSS): información, una incidencia o un **mantenimiento** con principio y fin. Mientras dura un mantenimiento, los servicios marcados no avisan ni cuentan como incidencia. Cada aviso admite novedades. Si solo afecta a servicios ocultos, no se publica.
+
+Con **Permitir suscribirse**, los visitantes reciben esos avisos (y, si quieres, las caídas) como notificación del navegador, sin dejar correo ni ningún dato. Necesita `https`; en iPhone y iPad, además, hay que añadir la página a la pantalla de inicio.
 
 ---
 
@@ -337,6 +345,9 @@ El token se obtiene con `POST /api/auth/login`.
 | GET | `/status/rss.xml` | — | Incidencias de la página pública. Params: `?tag=<etiqueta>` |
 | GET | `/api/incidents/:id` | * | Incidencias de un servicio |
 | PUT | `/api/incidents/:id/:inicio` | * | Nota de una incidencia: `{"note":"…"}` (vacía la quita) |
+| GET/POST | `/api/announcements` | * | Avisos publicados a mano: `{"kind":"info\|incident\|maintenance","title":"…","text":"…","services":["id"],"start":<ms>,"end":<ms>,"notify":true}` |
+| PUT/DELETE | `/api/announcements/:id` | * | Editar o borrar un aviso |
+| POST | `/api/announcements/:id/updates` | * | Novedad: `{"text":"…","resolve":true,"notify":true}` |
 | GET | `/metrics` | token | Métricas para Prometheus |
 | GET | `/api/integration/status` | token | Resumen para Home Assistant |
 | GET | `/api/network/map` | — | Nodos visibles de la red |
@@ -416,6 +427,7 @@ Además de tus servicios y avisos, StatusMon contacta con:
 - `rdap.org`, solo para los servicios en los que actives la caducidad del dominio
 - La dirección del vigilante externo, si la configuras
 - Tu Cosmos, si lo conectas
+- Los servicios push de los navegadores (Google, Mozilla, Apple, Microsoft), si alguien activa las notificaciones
 - Otros nodos, solo si activas la red
 
 El navegador carga las tipografías y los iconos de `fonts.googleapis.com` y `cdn.jsdelivr.net`.
@@ -433,6 +445,7 @@ statusmon/
 │   ├── signature.js       # Firma de las versiones
 │   ├── heartbeats.js      # Estado de las tareas (heartbeats)
 │   ├── incidents.js       # Historial de incidencias y RSS
+│   ├── announcements.js   # Avisos a mano y mantenimientos anunciados
 │   ├── security.js        # Verificación en dos pasos (TOTP)
 │   ├── sessions.js        # Sesiones abiertas
 │   ├── integrations.js    # Prometheus y Home Assistant

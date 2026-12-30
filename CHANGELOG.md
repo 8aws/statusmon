@@ -17,12 +17,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Aviso de imagen atrasada**: el panel indica si el contenedor, al recrearse, volvería a una versión anterior.
 - **Instalación automática** (desactivada de serie), a la hora elegida: solo versiones firmadas de la misma versión mayor.
 - **Volver a la versión anterior** desde el panel; y sola, si la nueva no llega a arrancar.
+- **Avisos a mano** en la página pública y en el RSS: información, incidencias y mantenimientos, con novedades, y sin nombres de servicios ocultos.
+- **Mantenimientos anunciados**: mientras duran, sus servicios no avisan.
+- **Suscripción de los visitantes** con notificaciones del navegador, sin correo ni datos personales (desactivada de serie).
 - **Cosmos Cloud**: sus rutas se añaden como servicios, y avisa si un contenedor se para o deja de estar sano. Con una clave de API de solo lectura.
 - **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
 
 ### Changed
 - La actualización por ZIP ya no escribe sobre la imagen: cada versión se guarda en `/data/app`, así que sobrevive a recrear el contenedor.
 - Las versiones mayores se actualizan cambiando la imagen; el ZIP las rechaza.
+
+### Fixed
+- Las notificaciones push no se mostraban: su manejador estaba dentro del de las peticiones y no se registraba al despertar la aplicación. Pasaba desde la primera versión.
 
 ---
 

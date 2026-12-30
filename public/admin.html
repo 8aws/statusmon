@@ -514,6 +514,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       <span id="lastCheckInfo" style="font-size:9px;color:var(--muted)">–</span>
     </div>
     <a class="btn-icon wall-link" href="/pantalla" target="_blank" title="Modo pantalla, para una tablet o una tele" aria-label="Modo pantalla"><i class="ti ti-device-tv"></i></a>
+    <button class="btn-icon" onclick="openNotices()" title="Avisos y mantenimientos" aria-label="Avisos y mantenimientos"><i class="ti ti-speakerphone"></i></button>
     <button class="btn-icon" onclick="openSettings()" title="Ajustes"><i class="ti ti-settings"></i></button>
     <a class="btn-icon" href="/status" target="_blank" title="Vista pública" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-external-link"></i></a>
     <a class="btn-icon" href="/about" title="Acerca de StatusMon, pronto StatusVerse" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-help"></i></a>
@@ -1295,6 +1296,38 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 
     <!-- Estado público -->
     <div class="tab-panel" id="tab-status-page">
+      <div class="settings-section">
+        <div class="settings-section-title collapsible" onclick="toggleSection(this)"><span>Avisos y mantenimientos</span><i class="ti ti-chevron-down sec-chev"></i></div>
+        <div class="sec-content">
+          <div class="setting-sub" style="margin-bottom:8px">Se publican en la página de estado y en su RSS. Mientras dura un mantenimiento, sus servicios no avisan.</div>
+          <div id="notice-list"></div>
+          <button type="button" class="btn-sm" id="notice-new" onclick="editNotice()">Nuevo aviso</button>
+          <div id="notice-form" style="display:none;margin-top:10px;border:1px solid var(--border);border-radius:8px;padding:12px">
+            <div class="field"><label for="nt-kind">Tipo</label><select class="setting-input full" id="nt-kind" onchange="noticeKindChanged()"><option value="info">Información</option><option value="incident">Incidencia</option><option value="maintenance">Mantenimiento</option></select></div>
+            <div class="field"><label for="nt-title">Título</label><input class="setting-input full" id="nt-title" maxlength="120"></div>
+            <div class="field"><label for="nt-text">Texto</label><textarea class="setting-input full" id="nt-text" rows="3" maxlength="2000"></textarea></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <div class="field" style="flex:1;min-width:170px"><label for="nt-start">Empieza</label><input type="datetime-local" class="setting-input full" id="nt-start"></div>
+              <div class="field" style="flex:1;min-width:170px"><label for="nt-end">Termina</label><input type="datetime-local" class="setting-input full" id="nt-end"></div>
+            </div>
+            <div class="field"><label>Servicios afectados (ninguno: aviso general)</label><div id="nt-services" style="max-height:130px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px"></div></div>
+            <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin:8px 0"><input type="checkbox" id="nt-notify"> <span>Enviar aviso a quien esté suscrito</span></label>
+            <div style="display:flex;gap:7px;justify-content:flex-end">
+              <button type="button" class="btn-cancel" onclick="closeNoticeForm()">Cancelar</button>
+              <button type="button" class="btn-sm active" onclick="saveNotice()">Publicar</button>
+            </div>
+          </div>
+          <div class="setting-row" style="margin-top:8px">
+            <div><div class="setting-label">Permitir suscribirse</div><div class="setting-sub">Los visitantes reciben los avisos como notificación del navegador, sin dar ningún dato. Necesita https</div></div>
+            <label class="toggle"><input type="checkbox" id="sp-subscribe"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-label">Avisarles también de las caídas</div><div class="setting-sub">Caídas y recuperaciones automáticas de los servicios visibles</div></div>
+            <label class="toggle"><input type="checkbox" id="sp-subscribe-outages"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="setting-sub" id="notice-subs"></div>
+        </div>
+      </div>
       <div class="settings-section">
         <div class="settings-section-title collapsible" onclick="toggleSection(this)"><span>Admin · solo en tu navegador</span><i class="ti ti-chevron-down sec-chev"></i></div>
         <div class="sec-content">
@@ -2121,6 +2154,10 @@ function fmtMetricTime(d, presetH) {
   return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
 }
 
+async function openNotices(){
+  await openSettings();
+  switchTab('status-page');
+}
 function closeSettings(){applyTheme();
   document.getElementById('settingsOverlay').classList.remove('open');
 }
@@ -2191,6 +2228,8 @@ async function saveSettings(){
       showTtfb:document.getElementById('sp-show-ttfb').checked,
       showUptime:document.getElementById('sp-show-uptime').checked,
       showIncidents:document.getElementById('sp-show-incidents').checked,
+      subscribe:document.getElementById('sp-subscribe').checked,
+      subscribeOutages:document.getElementById('sp-subscribe-outages').checked,
       showUrl:document.getElementById('sp-show-url').checked,
       skin:document.getElementById('sp-skin').value,
     },
@@ -2343,6 +2382,105 @@ const SP_PRESETS={
 const SP_DEFAULT={bg:'#1c1f2e',text:'#eef0fa',accent:'#6c63ff'};
 const _spSet={bg:false,text:false,accent:false};
 const spColor=k=>_spSet[k]?document.getElementById('sp-'+k+'-hex').value||'':'';
+// ─── Avisos publicados a mano ─────────────────────────────────────
+let _notices=[],_noticeEdit=null,_noticeUpdating=null;
+const NOTICE_STATE={scheduled:_t('Programado'),active:_t('En curso'),ended:_t('Terminado')};
+const localInput=ts=>ts?new Date(ts-new Date(ts).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+async function loadNotices(){
+  try{
+    const d=await (await apiFetch('/api/announcements')).json();
+    _notices=d.list||[];
+    document.getElementById('notice-subs').textContent=d.subscribers?_t('Dispositivos suscritos: {0}',d.subscribers):'';
+    renderNoticeList();
+  }catch{}
+}
+function renderNoticeList(){
+  const when=ts=>new Date(ts).toLocaleString(I18N.locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  document.getElementById('notice-list').innerHTML=_notices.map(a=>`
+    <div style="padding:8px 0;border-bottom:1px solid var(--faint)">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+        <div style="min-width:0;overflow-wrap:anywhere"><div class="setting-label">${esc(a.title)}</div><div class="setting-sub">${NOTICE_STATE[a.state]} · ${when(a.start)}${a.end?' – '+when(a.end):''}${a.updates.length?' · '+_t('{0} novedades',a.updates.length):''}</div></div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap">
+          <button type="button" class="btn-sm" onclick="editNotice('${a.id}')">${_t('Editar')}</button>
+          <button type="button" class="btn-sm" onclick="openNoticeUpdate('${a.id}')">${_t('Añadir novedad')}</button>
+          ${a.state==='ended'?'':`<button type="button" class="btn-sm" onclick="endNotice('${a.id}')">${_t('Terminar')}</button>`}
+          <button type="button" class="btn-sm" onclick="deleteNotice('${a.id}')">${_t('Borrar')}</button>
+        </div>
+      </div>
+      ${_noticeUpdating===a.id?`
+      <textarea class="setting-input full" id="nt-update" rows="2" maxlength="1000" style="margin-top:8px" aria-label="${_t('Novedad')}" placeholder="${_t('Qué ha cambiado desde el último aviso')}"></textarea>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin:6px 0"><input type="checkbox" id="nt-update-notify"> <span>${_t('Enviar aviso a quien esté suscrito')}</span></label>
+      <button type="button" class="btn-sm active" onclick="sendNoticeUpdate('${a.id}',false)">${_t('Publicar novedad')}</button>`:''}
+    </div>`).join('');
+}
+function noticeKindChanged(){
+  const m=document.getElementById('nt-kind').value==='maintenance';
+  if(m&&!document.getElementById('nt-end').value){
+    const start=new Date(document.getElementById('nt-start').value||Date.now());
+    document.getElementById('nt-end').value=localInput(start.getTime()+3600000);
+  }
+}
+function editNotice(id){
+  const a=_notices.find(n=>n.id===id)||null;
+  _noticeEdit=a?a.id:null;
+  document.getElementById('nt-kind').value=a?a.kind:'info';
+  document.getElementById('nt-title').value=a?a.title:'';
+  document.getElementById('nt-text').value=a?a.text:'';
+  document.getElementById('nt-start').value=localInput(a?a.start:Date.now());
+  document.getElementById('nt-end').value=localInput(a?a.end:null);
+  document.getElementById('nt-notify').checked=false;
+  document.getElementById('nt-services').innerHTML=sites.map(s=>`<label style="display:flex;gap:5px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)"><input type="checkbox" value="${esc(s.id)}" ${a&&a.services.includes(s.id)?'checked':''}> <span>${esc(s.name)}</span></label>`).join('');
+  document.getElementById('notice-form').style.display='block';
+  document.getElementById('notice-new').style.display='none';
+  document.getElementById('nt-title').focus();
+}
+function closeNoticeForm(){
+  _noticeEdit=null;
+  document.getElementById('notice-form').style.display='none';
+  document.getElementById('notice-new').style.display='';
+}
+async function noticeCall(url,method,body){
+  const r=await apiFetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  const d=await r.json();
+  if(!r.ok){showToast(d.error||_t('No se ha podido'),'err',5000);return false;}
+  await loadNotices();
+  return true;
+}
+async function saveNotice(){
+  const time=id=>{const v=document.getElementById(id).value;return v?new Date(v).getTime():null;};
+  const body={
+    kind:document.getElementById('nt-kind').value,
+    title:document.getElementById('nt-title').value,
+    text:document.getElementById('nt-text').value,
+    start:time('nt-start'),end:time('nt-end'),
+    services:[...document.querySelectorAll('#nt-services input:checked')].map(i=>i.value),
+    notify:document.getElementById('nt-notify').checked,
+  };
+  if(await noticeCall('/api/announcements'+(_noticeEdit?'/'+_noticeEdit:''),_noticeEdit?'PUT':'POST',body)){closeNoticeForm();showToast(_t('Publicado'));}
+}
+function openNoticeUpdate(id){
+  _noticeUpdating=_noticeUpdating===id?null:id;
+  renderNoticeList();
+  document.getElementById('nt-update')?.focus();
+}
+async function sendNoticeUpdate(id,resolve){
+  const text=document.getElementById('nt-update')?.value||'';
+  const notify=!!document.getElementById('nt-update-notify')?.checked;
+  _noticeUpdating=null;
+  if(!await noticeCall(`/api/announcements/${id}/updates`,'POST',{text,resolve,notify})){_noticeUpdating=id;}
+}
+// Terminar publica lo que haya escrito en la novedad, si está abierta
+async function endNotice(id){
+  if(_noticeUpdating!==id)_noticeUpdating=null;
+  if(_noticeUpdating===id)return sendNoticeUpdate(id,true);
+  await noticeCall(`/api/announcements/${id}/updates`,'POST',{resolve:true});
+}
+async function deleteNotice(id){
+  const a=_notices.find(n=>n.id===id);
+  if(!a||!confirm(_t('¿Borrar el aviso «{0}»? Desaparece también de la página pública.',a.title)))return;
+  await noticeCall('/api/announcements/'+id,'DELETE');
+}
+
 function loadStatusPageTab(){
   const sp=serverCfg.statusPage||{};
   ['bg','text','accent'].forEach(k=>{_spSet[k]=!!sp[k];setSpColor(k,sp[k]||SP_DEFAULT[k]);});
@@ -2353,6 +2491,10 @@ function loadStatusPageTab(){
   document.getElementById('sp-show-uptime').checked=sp.showUptime!==false;
   document.getElementById('sp-show-incidents').checked=sp.showIncidents!==false;
   document.getElementById('sp-show-url').checked=sp.showUrl===true;
+  document.getElementById('sp-subscribe').checked=sp.subscribe===true;
+  document.getElementById('sp-subscribe-outages').checked=sp.subscribeOutages===true;
+  closeNoticeForm();
+  loadNotices();
   _spCardStyle=sp.cardStyle||'default';
   updateCardStyleBtns();
   // Bind color pickers ↔ hex inputs
@@ -4708,6 +4850,11 @@ async function initPush() {
 
     const reg = await navigator.serviceWorker.ready;
     _pushSubscription = await reg.pushManager.getSubscription();
+    // Puede ser solo la de visitante de la página pública
+    if (_pushSubscription) {
+      const c = await apiFetch('/api/push/check', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({endpoint: _pushSubscription.endpoint}) });
+      if (!(await c.json()).registered) _pushSubscription = null;
+    }
     if (_pushSubscription) {
       statusEl.textContent = _t('✓ Activo — recibirás alertas en este dispositivo');
       btn.textContent = _t('Desactivar'); btn.style.display = 'inline-block';
@@ -4728,6 +4875,7 @@ async function togglePushSubscription() {
     try {
       await fetch('/api/push/subscribe', { method:'DELETE', headers, body: JSON.stringify({endpoint: _pushSubscription.endpoint}) });
       await _pushSubscription.unsubscribe();
+      localStorage.removeItem('sm_subscribed');
       _pushSubscription = null;
       document.getElementById('push-status-text').textContent = _t('Inactivo');
       btn.textContent = _t('Activar');

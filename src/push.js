@@ -41,23 +41,49 @@ function _loadOrCreateVapidKeys() {
 }
 
 // ─── Subscription store ───────────────────────────────────────────
-function _subsFile()  { return path.join(_dataDir, '.push-subs.json'); }
-function _loadSubs()  { try { return JSON.parse(fs.readFileSync(_subsFile(), 'utf8')); } catch { return []; } }
-function _saveSubs(a) {
-  try { fs.writeFileSync(_subsFile(), JSON.stringify(a)); }
+// Dos listas que no se mezclan: la de quien administra y la de los visitantes
+const ADMIN = '.push-subs.json', VISITORS = '.public-subs.json';
+function _loadSubs(file = ADMIN) { try { return JSON.parse(fs.readFileSync(path.join(_dataDir, file), 'utf8')); } catch { return []; } }
+function _saveSubs(a, file = ADMIN) {
+  try { fs.writeFileSync(path.join(_dataDir, file), JSON.stringify(a), { mode: 0o600 }); }
   catch(e) { console.warn('Push: no se pudo guardar suscripciones:', e.message); }
 }
-function clearAllSubscriptions() { _saveSubs([]); }
+function clearAllSubscriptions(file) { _saveSubs([], file); }
 
-function addSubscription(sub) {
-  const arr = _loadSubs();
+// Con «max», no entran dispositivos nuevos si la lista está llena (devuelve 0)
+function addSubscription(sub, file, max = Infinity) {
+  const arr = _loadSubs(file);
   const idx = arr.findIndex(s => s.endpoint === sub.endpoint);
-  if (idx >= 0) arr[idx] = sub; else arr.push(sub);
-  _saveSubs(arr);
+  if (idx >= 0) arr[idx] = sub; else if (arr.length >= max) return 0; else arr.push(sub);
+  _saveSubs(arr, file);
   return arr.length;
 }
-function removeSubscription(endpoint) {
-  _saveSubs(_loadSubs().filter(s => s.endpoint !== endpoint));
+function removeSubscription(endpoint, file) {
+  const arr = _loadSubs(file), left = arr.filter(s => s.endpoint !== endpoint);
+  if (left.length !== arr.length) _saveSubs(left, file);
+}
+
+// Lo que manda un visitante. El servidor hará peticiones a esa dirección, así que
+// solo valen los servicios push de los navegadores
+const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|android\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)$/;
+function visitorSubscription(sub) {
+  try {
+    const { endpoint, keys } = sub || {};
+    if (typeof endpoint !== 'string' || endpoint.length > 1000) return null;
+    const u = new URL(endpoint);
+    if (u.protocol !== 'https:' || u.port || u.username || u.password || !PUSH_HOSTS.test(u.hostname)) return null;
+    const bytes = v => (typeof v === 'string' && v.length < 200 && /^[\w+/=-]+$/.test(v) ? Buffer.from(v, 'base64url') : Buffer.alloc(0));
+    const p256dh = bytes(keys?.p256dh), auth = bytes(keys?.auth);
+    if (p256dh.length !== 65 || p256dh[0] !== 4 || auth.length !== 16) return null;
+    return { endpoint: u.href, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+  } catch { return null; }
+}
+
+// A todos los visitantes, de 50 en 50 y sin reintentos
+async function notifyVisitors(payload) {
+  const subs = _loadSubs(VISITORS);
+  for (let i = 0; i < subs.length; i += 50) await notifyAll(payload, subs.slice(i, i + 50));
+  return subs.length;
 }
 
 // ─── HKDF helpers (RFC 5869) ──────────────────────────────────────
@@ -154,7 +180,7 @@ function _deliverOne(sub, body) {
         },
       }, (res) => {
         res.resume();
-        if (res.statusCode === 410 || res.statusCode === 404) removeSubscription(sub.endpoint);
+        if (res.statusCode === 410 || res.statusCode === 404) [ADMIN, VISITORS].forEach(f => removeSubscription(sub.endpoint, f));
         resolve({ ok: res.statusCode < 300, status: res.statusCode });
       });
       req.on('error', (e) => resolve({ ok: false, error: e.message }));
@@ -188,6 +214,8 @@ async function notifyAll(payload, subs = _loadSubs()) {
   return subs.filter((_, i) => !results[i].ok && (!results[i].status || results[i].status === 429 || results[i].status >= 500));
 }
 
-function getSubscriptionCount() { return _loadSubs().length; }
+function getSubscriptionCount(file) { return _loadSubs(file).length; }
+const hasSubscription = (endpoint, file) => _loadSubs(file).some(s => s.endpoint === endpoint);
 
-module.exports = { init, getPublicKey, addSubscription, removeSubscription, notifyAll, getSubscriptionCount, clearAllSubscriptions };
+module.exports = { init, getPublicKey, addSubscription, removeSubscription, notifyAll, getSubscriptionCount, clearAllSubscriptions,
+  VISITORS, visitorSubscription, notifyVisitors, hasSubscription };

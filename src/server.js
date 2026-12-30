@@ -105,6 +105,10 @@ const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
 const DAILY_FILE = path.join(DATA_DIR, 'daily.json');
 const STATE_FILE = path.join(DATA_DIR, 'state.json'); // lo que StatusMon recuerda de sí mismo
 const INCIDENTS_FILE = path.join(DATA_DIR, 'incidents.json');
+const announcements = require('./announcements');
+const NOTICES_FILE = path.join(DATA_DIR, 'announcements.json');
+let notices = [];
+try { notices = JSON.parse(fs.readFileSync(NOTICES_FILE, 'utf8')).filter(a => a && typeof a.id === 'string' && Array.isArray(a.services)); } catch {}
 const ALERTS_FILE = path.join(DATA_DIR, 'alerts.json');
 // BACKUPS_DIR defaults INSIDE /data for backwards compat, but should point to a
 // SEPARATE host volume so a loss/corruption of /data doesn't take backups with it.
@@ -200,7 +204,7 @@ app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 
 // Auth middleware for all /api/* except public endpoints
 app.use('/api', (req, res, next) => {
-  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/', '/api/integration/'];
+  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/', '/api/integration/', '/api/visitor/'];
   const isFavicon = /^\/sites\/[^/]+\/favicon$/.test(req.path);
   if (PUBLIC.some(p => req.path.startsWith(p.replace('/api',''))) || isFavicon) return next();
   return requireAuth(req, res, next);
@@ -1412,7 +1416,20 @@ function trackIncident(site, result) {
   const cfg = loadConfig();
   const quiet = cfg.maintenanceMode || site.maintenance || inMaintenanceWindow(site);
   const after = hb.isHeartbeat(site) ? 1 : (cfg.alertAfterChecks || 2);
-  if (incidentLog.track(incidents, { id: site.id, up: result.up, quiet, after })) saveIncidents();
+  if (!incidentLog.track(incidents, { id: site.id, up: result.up, quiet, after })) return;
+  saveIncidents();
+  // A quien se haya suscrito, si se ha pedido que también se entere de las caídas
+  if (cfg.statusPage?.subscribeOutages && cfg.statusPage.showIncidents !== false && site.public !== false) {
+    const open = incidents.some(i => i.id === site.id && i.end === null);
+    tellVisitors(tn(open ? '🔴 {0}: caído' : '🟢 {0}: recuperado', site.name), tn(open ? '{0} dejó de responder.' : '{0} vuelve a responder.', site.name), `outage-${site.id}`);
+  }
+}
+
+// Aviso push a los visitantes suscritos, si la suscripción está abierta
+function tellVisitors(title, body, tag) {
+  if (!push || loadConfig().statusPage?.subscribe !== true) return;
+  push.notifyVisitors({ title, body: body.slice(0, 300), url: '/status', tag: `statusmon-${tag}` })
+    .catch(e => console.warn('[visitantes] no se pudo avisar:', e.message));
 }
 // Solo servicios visibles en la página pública
 function publicIncidents(sites, tag) {
@@ -2006,7 +2023,8 @@ function detectAnomaly(hist) {
 // Declaración (no const): el resumen diario la usa al arrancar, antes de esta línea
 function maintenanceZone(cfg) { return maintenance.zoneOr(cfg.timezone); }
 function inMaintenanceWindow(site) {
-  return maintenance.isActive(site.maintenanceWindows, maintenanceZone(loadConfig()));
+  return maintenance.isActive(site.maintenanceWindows, maintenanceZone(loadConfig()))
+    || announcements.covers(notices, site.id);
 }
 
 // ─── Heartbeats: estado, historial y avisos ───────────────────────
@@ -2260,7 +2278,102 @@ app.get('/api/status/public', (req, res) => {
   // Available tags for filter UI (sin las de sitios ocultos)
   const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
   res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances, today,
+    announcements: publicNotices(sites, tag), subscribe: !!push && cfg.statusPage?.subscribe === true,
     incidents: showIncidents === false ? null : publicIncidents(sites, tag) });
+});
+
+// ─── Avisos y mantenimientos anunciados ───────────────────────────
+function saveNotices() {
+  announcements.prune(notices);
+  atomicWriteFileSync(NOTICES_FILE, JSON.stringify(notices));
+}
+// Los que se publican: sin nombres de servicios ocultos
+function publicNotices(sites, tag) {
+  const shown = sites.filter(s => s.public !== false);
+  const names = new Map(shown.map(s => [s.id, s.name]));
+  const only = !tag || tag === 'all' ? null
+    : new Set(shown.filter(s => (s.tags || []).some(t => t.toLowerCase() === tag.toLowerCase())).map(s => s.id));
+  return announcements.visible(notices, names, { only });
+}
+// Avisa a los suscritos de algo publicado; nada si es sobre servicios ocultos
+function tellAbout(item, heading, body) {
+  if (!publicNotices(loadSites().sites).some(a => a.id === item.id)) return;
+  tellVisitors(heading, body, `notice-${item.id}`);
+}
+const noticeView = a => ({ ...a, state: announcements.state(a) });
+const findNotice = (req, res) => {
+  const item = notices.find(a => a.id === req.params.id);
+  if (!item) res.status(404).json({ error: 'Ese aviso ya no existe' });
+  return item;
+};
+
+app.get('/api/announcements', (req, res) => {
+  res.json({
+    list: [...notices].sort((a, b) => b.start - a.start).map(noticeView),
+    subscribers: push ? push.getSubscriptionCount(push.VISITORS) : 0,
+  });
+});
+function putNotice(req, res, previous) {
+  const { item, error } = announcements.clean(req.body, loadSites().sites.map(s => s.id), previous);
+  if (error) return res.status(400).json({ error });
+  if (previous) Object.assign(previous, item); else notices.push(item);
+  saveNotices();
+  if (req.body.notify) tellAbout(item, item.title, item.text || tn('Hay un aviso nuevo en la página de estado.'));
+  res.json({ ok: true, item: noticeView(item) });
+}
+app.post('/api/announcements', (req, res) => putNotice(req, res, null));
+app.put('/api/announcements/:id', (req, res) => {
+  const previous = findNotice(req, res);
+  if (previous) putNotice(req, res, previous);
+});
+app.post('/api/announcements/:id/updates', (req, res) => {
+  const item = findNotice(req, res);
+  if (!item) return;
+  const resolve = req.body.resolve === true;
+  if (!announcements.addUpdate(item, req.body.text, resolve)) return res.status(400).json({ error: 'Escribe la novedad' });
+  saveNotices();
+  if (req.body.notify) {
+    const last = item.updates[item.updates.length - 1];
+    tellAbout(item, item.title, String(req.body.text || '').trim() ? last.text : tn('Terminado.'));
+  }
+  res.json({ ok: true, item: noticeView(item) });
+});
+app.delete('/api/announcements/:id', (req, res) => {
+  if (!findNotice(req, res)) return;
+  notices = notices.filter(a => a.id !== req.params.id);
+  saveNotices();
+  res.json({ ok: true });
+});
+app.delete('/api/announcements-subscribers', (req, res) => {
+  if (push) push.clearAllSubscriptions(push.VISITORS);
+  res.json({ ok: true });
+});
+
+// Suscripción de los visitantes: sin cuenta ni datos personales, y apagada de serie
+const visitorCalls = new Map(); // dirección → { count, until }
+function visitorGate(req, res) {
+  if (!push || loadConfig().statusPage?.subscribe !== true) { res.status(404).json({ error: 'No encontrado' }); return false; }
+  const now = Date.now(), key = clientIp(req);
+  visitorCalls.forEach((v, k) => { if (v.until < now) visitorCalls.delete(k); });
+  const entry = visitorCalls.get(key) || { count: 0, until: now + 3600000 };
+  if (++entry.count > 30 || visitorCalls.size > 10000) { res.status(429).json({ error: 'Demasiados intentos; prueba más tarde' }); return false; }
+  visitorCalls.set(key, entry);
+  return true;
+}
+app.get('/api/visitor/key', (req, res) => {
+  if (visitorGate(req, res)) res.json({ publicKey: push.getPublicKey() });
+});
+app.post('/api/visitor/subscription', (req, res) => {
+  if (!visitorGate(req, res)) return;
+  const sub = push.visitorSubscription(req.body);
+  if (!sub) return res.status(400).json({ error: 'Suscripción no válida' });
+  if (!push.addSubscription(sub, push.VISITORS, 2000)) return res.status(503).json({ error: 'No caben más suscripciones' });
+  res.json({ ok: true });
+});
+app.delete('/api/visitor/subscription', (req, res) => {
+  if (!visitorGate(req, res)) return;
+  if (typeof req.body?.endpoint === 'string') push.removeSubscription(req.body.endpoint, push.VISITORS);
+  res.json({ ok: true });
 });
 
 // Probar un servicio antes de darlo de alta: comprueba y no guarda nada
@@ -3952,6 +4065,11 @@ app.post('/api/push/subscribe', requireAuth, (req, res) => {
   res.json({ ok: true, total: count });
 });
 
+// El navegador puede tener suscripción solo como visitante: el panel lo pregunta
+app.post('/api/push/check', requireAuth, (req, res) => {
+  res.json({ registered: !!push && push.hasSubscription(String(req.body?.endpoint || '')) });
+});
+
 app.delete('/api/push/subscribe', requireAuth, (req, res) => {
   if (!push) return res.status(503).json({ error: 'Push not available' });
   const { endpoint } = req.body;
@@ -3990,15 +4108,23 @@ app.post('/api/mail/test', requireAuth, async (req, res) => {
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, '../public/status.html')));
 app.get('/status/rss.xml', (req, res) => {
   const cfg = loadConfig();
-  if (cfg.statusPage?.showIncidents === false) return res.status(404).send('Not found');
+  const hidden = cfg.statusPage?.showIncidents === false;
   // La dirección configurada; si no, la pedida, siempre que sea un nombre normal
   const host = /^[\w.\-]+(:\d+)?$|^\[[0-9a-f:]+\](:\d+)?$/i.test(req.get('host') || '') ? req.get('host') : 'localhost';
   const base = publicBase(cfg.publicUrl) || `${req.protocol}://${host}`;
   const tag = typeof req.query.tag === 'string' ? req.query.tag : null;
   const lang = i18n.pick(req);
   const t = (key, ...args) => i18n.t(lang, key, ...args);
-  res.vary('Cookie').vary('Accept-Language').type('application/rss+xml').send(incidentLog.rss(publicIncidents(loadSites().sites, tag), {
-    title: cfg.statusPage?.title || t('Estado de los servicios'), link: `${base}/status`, span: hb.fmtSpan, t, lang,
+  const { sites } = loadSites();
+  // Ocultar las incidencias no oculta lo que se publica a mano
+  const icons = { info: '📣', incident: '⚠️', maintenance: '🛠' };
+  const extra = publicNotices(sites, tag).flatMap(a => [
+    { id: `notice-${a.id}`, ts: a.createdAt, title: `${icons[a.kind]} ${a.title}`, text: [a.text, a.services.join(', ')].filter(Boolean).join('\n') || a.title },
+    ...a.updates.map(u => ({ id: `notice-${a.id}-${u.ts}`, ts: u.ts, title: `${icons[a.kind]} ${a.title}`, text: u.text })),
+  ]);
+  if (hidden && !extra.length) return res.status(404).send('Not found');
+  res.vary('Cookie').vary('Accept-Language').type('application/rss+xml').send(incidentLog.rss(hidden ? [] : publicIncidents(sites, tag), {
+    title: cfg.statusPage?.title || t('Estado de los servicios'), link: `${base}/status`, span: hb.fmtSpan, t, lang, extra,
   }));
 });
 

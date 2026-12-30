@@ -61,6 +61,22 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  // Static assets: cache-first, clone before consuming
+  e.respondWith(
+    caches.match(e.request).then(cached => {
+      if (cached) return cached;
+      return fetch(e.request).then(res => {
+        if (res.ok) {
+          const resClone = res.clone();
+          caches.open(CACHE).then(c => c.put(e.request, resClone));
+        }
+        return res;
+      }).catch(() => caches.match('/status'));
+    })
+  );
+});
+
+// Fuera de «fetch»: al despertar por un aviso solo cuenta lo registrado al cargar
 // ─── Push event handler ───────────────────────────────────────────
 self.addEventListener('push', e => {
   let data = { title: 'StatusMon', body: 'Nueva alerta', url: '/admin' };
@@ -70,7 +86,7 @@ self.addEventListener('push', e => {
       body: data.body,
       icon: '/icon-192.svg',
       badge: '/icon-192.svg',
-      tag: 'statusmon-alert',
+      tag: data.tag || 'statusmon-alert',
       renotify: true,
       data: { url: data.url },
     })
@@ -88,21 +104,6 @@ self.addEventListener('notificationclick', e => {
         }
       }
       if (clients.openWindow) return clients.openWindow(target);
-    })
-  );
-});
-
-  // Static assets: cache-first, clone before consuming
-  e.respondWith(
-    caches.match(e.request).then(cached => {
-      if (cached) return cached;
-      return fetch(e.request).then(res => {
-        if (res.ok) {
-          const resClone = res.clone();
-          caches.open(CACHE).then(c => c.put(e.request, resClone));
-        }
-        return res;
-      }).catch(() => caches.match('/status'));
     })
   );
 });
