@@ -155,5 +155,5 @@ function defaultUrl(name) {
 
 module.exports = {
   init, isHeartbeat, newToken, evaluate, ping, rearm, remove, cleanMessage,
-  wasNotified, setNotified, normalizeSite, defaultUrl, intervalSec, graceSec, windowMs,
+  wasNotified, setNotified, fmtSpan, normalizeSite, defaultUrl, intervalSec, graceSec, windowMs,
 };

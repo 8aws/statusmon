@@ -648,6 +648,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
     <div class="d-actions">
       <button class="btn btn-sm" onclick="checkNowDetail()"><i class="ti ti-refresh"></i> Comprobar</button>
       <button class="btn btn-sm" id="d-pauseBtn" onclick="togglePauseDetail()"><i class="ti ti-player-pause"></i> Pausar</button>
+      <select class="btn btn-sm" id="d-mute" onchange="muteDetail(this.value)" title="Silenciar los avisos de este servicio" aria-label="Silenciar avisos"></select>
       <button class="btn btn-sm" id="d-csvBtn" onclick="exportCsv()" title="Exportar el periodo elegido"><i class="ti ti-download"></i> CSV</button>
       <button class="btn btn-sm" id="d-slaBtn" onclick="exportSla()" title="Exportar informe SLA del mes actual"><i class="ti ti-file-text"></i> SLA</button>
       <button class="btn btn-sm" id="d-timelineBtn" onclick="toggleTimeline()" title="Ver timeline de incidencias"><i class="ti ti-timeline"></i> Timeline</button>
@@ -844,7 +845,11 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
     <!-- Notifications -->
     <div class="tab-panel" id="tab-notif">
       <div class="settings-section">
-        <div class="settings-section-title">Umbral de alerta</div>
+        <div class="settings-section-title">Cuándo avisar</div>
+        <div class="setting-row">
+          <label for="cfg-reminder"><div class="setting-label">Recordar cada</div><div class="setting-sub">Mientras siga caído. 0 = avisar una sola vez</div></label>
+          <div style="display:flex;align-items:center;gap:4px"><input class="setting-input" type="number" id="cfg-reminder" min="0" max="168"><span class="setting-unit">horas</span></div>
+        </div>
         <div class="setting-row">
           <label for="cfg-alertChecks"><div class="setting-label">Alertar tras</div><div class="setting-sub">Checks fallidos consecutivos</div></label>
           <div style="display:flex;align-items:center;gap:4px">
@@ -898,6 +903,13 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
           <div class="setting-row" id="cfg-wh-ntfy-prio" style="display:none">
             <label for="cfg-ntfy-priority"><div class="setting-label">Prioridad de las caídas</div><div class="setting-sub">Se puede cambiar en cada servicio, en Avanzado</div></label>
             <select class="setting-input" id="cfg-ntfy-priority" style="width:130px;text-align:left"><option value="5">Máxima (5)</option><option value="4">Alta (4)</option><option value="3">Normal (3)</option><option value="2">Baja (2)</option><option value="1">Mínima (1)</option></select>
+          </div>
+          <div id="cfg-wh-ntfy-actions" style="display:none">
+            <div class="setting-row">
+              <div><div class="setting-label">Botón «Silenciar 1 h»</div><div class="setting-sub">En la notificación. Quien lea tu tema de ntfy también podría pulsarlo</div></div>
+              <label class="toggle"><input type="checkbox" id="cfg-ntfy-actions"><span class="toggle-slider"></span></label>
+            </div>
+            <div class="field"><label for="cfg-public-url">Dirección de este panel</label><input class="setting-input full" type="url" id="cfg-public-url" placeholder="https://status.tudominio.com"><small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">La que alcance tu móvil. Sin ella no se ponen botones.</small></div>
           </div>
           <div class="field" id="tg-chatid-field" style="display:none">
             <label for="cfg-tg-chatid">Telegram Chat ID</label>
@@ -1578,6 +1590,9 @@ async function openSettings(){
   document.getElementById('cfg-wh-url').value=serverCfg.webhook?.url||'';
   document.getElementById('cfg-ntfy-priority').value=serverCfg.webhook?.ntfyPriority||5;
   document.getElementById('cfg-tg-chatid').value=serverCfg.webhook?.telegramChatId||'';
+  document.getElementById('cfg-ntfy-actions').checked=!!serverCfg.webhook?.ntfyActions;
+  document.getElementById('cfg-public-url').value=serverCfg.publicUrl||'';
+  document.getElementById('cfg-reminder').value=serverCfg.alertReminderHours||0;
   updateWhTypeFields();
   // Correo tab
   const sm = serverCfg.smtp||{};
@@ -1899,6 +1914,7 @@ function updateWhTypeFields(){
   document.getElementById('tg-chatid-field').style.display=t==='telegram'?'block':'none';
   document.getElementById('cfg-wh-ntfy-hint').style.display=t==='ntfy'?'block':'none';
   document.getElementById('cfg-wh-ntfy-prio').style.display=t==='ntfy'?'':'none';
+  document.getElementById('cfg-wh-ntfy-actions').style.display=t==='ntfy'?'':'none';
 }
 document.getElementById('cfg-wh-type').addEventListener('change',updateWhTypeFields);
 
@@ -1922,7 +1938,9 @@ async function saveSettings(){
     timezone:document.getElementById('cfg-timezone').value,
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
     hostAlerts:{enabled:document.getElementById('cfg-host-enabled').checked,...Object.fromEntries(['disk','ram','cpu','minutes'].map(k=>[k,parseInt(document.getElementById('cfg-host-'+k).value)||0]))},
-    webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5},
+    webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5,ntfyActions:document.getElementById('cfg-ntfy-actions').checked},
+    publicUrl:document.getElementById('cfg-public-url').value.trim(),
+    alertReminderHours:parseInt(document.getElementById('cfg-reminder').value)||0,
     smtp:buildMailCfg(),
     network:{...serverCfg.network,enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),continent:document.getElementById('cfg-net-continent').value,extraBootstraps:document.getElementById('cfg-net-extra').value.split(',').map(u=>u.trim()).filter(Boolean)},
     statusPage:{
@@ -2352,6 +2370,20 @@ async function checkNow(id,e){e.stopPropagation();await apiFetch(`/api/check/${i
 async function checkNowDetail(){if(!currentId)return;await apiFetch(`/api/check/${currentId}`,{method:'POST'});await fetchSiteData(currentId);renderDetail();}
 function toggleCollapse(id,show){const el=document.getElementById(id);if(el)el.style.display=show?'':'none';}
 function toggleSection(h){const c=h.nextElementSibling;if(!c)return;const open=c.style.display!=='none';c.style.display=open?'none':'';h.classList.toggle('collapsed',open);}
+const isMuted=site=>site.mutedUntil>Date.now();
+const untilText=ts=>new Date(ts).toLocaleString('es',ts-Date.now()<86400000?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function fillMute(site){
+  const el=document.getElementById('d-mute'),muted=isMuted(site);
+  el.innerHTML=`<option value="">${muted?'🔕 Hasta '+untilText(site.mutedUntil):'🔔 Silenciar…'}</option>`+(muted?'<option value="0">Quitar el silencio</option>':'')+'<option value="1">1 hora</option><option value="8">8 horas</option><option value="24">1 día</option><option value="168">1 semana</option>';
+  el.value='';
+}
+async function muteDetail(hours){
+  if(!currentId||hours==='')return;
+  const res=await apiFetch(`/api/sites/${currentId}/mute`,{method:'POST',headers:authHeaders(),body:JSON.stringify({hours:Number(hours)})});
+  if(!res.ok)return showToast('No se pudo silenciar','error');
+  await fetchAll();
+  showToast(Number(hours)?'🔕 Avisos silenciados':'🔔 Avisos activados','ok');
+}
 async function togglePause(id,e){e.stopPropagation();await apiFetch(`/api/sites/${id}/pause`,{method:'POST'});await fetchAll();}
 async function togglePauseDetail(){if(!currentId)return;await apiFetch(`/api/sites/${currentId}/pause`,{method:'POST'});await fetchAll();renderDetail();}
 async function toggleMaintenance(id,e){e.stopPropagation();await apiFetch(`/api/sites/${id}/maintenance`,{method:'POST'});await fetchAll();}
@@ -2705,6 +2737,7 @@ function renderSiteRow(site){
   const tags=clues.map(c=>`<span class="tag">${esc(c)}</span>`).join('');
   const siteTags=(site.tags||[]).map(t=>`<span class="tag tag-user">${esc(t)}</span>`).join('');
   const blockedTag=s?.blockedBy?`<span class="tag" title="No avisa: depende de un servicio caído"><i class="ti ti-link"></i> por ${esc(s.blockedBy)}</span>`:'';
+  const muteTag=isMuted(site)?`<span class="tag"><i class="ti ti-bell-off"></i> hasta ${untilText(site.mutedUntil)}</span>`:'';
   const pausedTag=isPaused?'<span class="tag paused-tag"><i class="ti ti-player-pause"></i> Pausado</span>':'';
   const isMaint=site.maintenance||s?.maintenance;
   const maintTag=isMaint?'<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)"><i class="ti ti-tool"></i> Mantenimiento</span>':'';
@@ -2735,7 +2768,7 @@ function renderSiteRow(site){
       </div>
       <div class="url">${isHb?hbSummary(site,s):esc(site.url)}</div>
       <div class="row-meta">${rowMeta(site,s,upPct)}</div>
-      <div class="tags">${blockedTag}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
+      <div class="tags">${blockedTag}${muteTag}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
       ${sparkline(historyMap[site.id]||[])}
@@ -2996,6 +3029,7 @@ function renderDetail(){
   const isHb=isHeartbeat(site);
   document.getElementById('d-url').textContent=isHb?`Tarea · cada ${fmtSpan(site.checkInterval||86400)} · margen ${fmtSpan(site.graceSeconds??Math.round((site.checkInterval||86400)/2))}`:site.url;
   const isPaused=site.paused;
+  fillMute(site);
   const pauseBtn=document.getElementById('d-pauseBtn');
   pauseBtn.innerHTML=isPaused?'<i class="ti ti-player-play"></i> Reanudar':'<i class="ti ti-player-pause"></i> Pausar';
 

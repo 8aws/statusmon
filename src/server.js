@@ -159,7 +159,7 @@ app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 
 // Auth middleware for all /api/* except public endpoints
 app.use('/api', (req, res, next) => {
-  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/'];
+  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/'];
   const isFavicon = /^\/sites\/[^/]+\/favicon$/.test(req.path);
   if (PUBLIC.some(p => req.path.startsWith(p.replace('/api',''))) || isFavicon) return next();
   return requireAuth(req, res, next);
@@ -397,6 +397,8 @@ const DEFAULT_CONFIG = {
   defaultTimeout: 10000,   // ms — timeout por defecto de cada check
   maintenanceMode: false,  // silences all alerts globally
   alertAfterChecks: 2,     // notify after X consecutive failed checks
+  alertReminderHours: 0,   // repetir el «caído» cada N horas (0 = nunca)
+  publicUrl: '',           // dirección de este panel, para los enlaces de los avisos
   nasRefreshInterval: 30,  // seconds between NAS stats cache refresh
   historyFlushMode: 'shutdown', // 'shutdown' | '5min' | '30min' | 'everycheck'
   peersMemoryOnly: true,        // peers.json only written on shutdown
@@ -1024,6 +1026,7 @@ const ALERT_LABELS = {
   down: ['🔴', 'CAÍDO'], up: ['🟢', 'RECUPERADO'],
   ssl_warn: ['🟡', 'AVISO SSL'], ssl_critical: ['🔴', 'SSL CRÍTICO'],
   host_warn: ['🟠', 'SERVIDOR AL LÍMITE'], host_ok: ['🟢', 'SERVIDOR NORMAL'],
+  reminder: ['🔴', 'SIGUE CAÍDO'],
 };
 const NTFY_STYLE = {
   down:         { max: 5, tags: 'rotating_light' },
@@ -1032,6 +1035,7 @@ const NTFY_STYLE = {
   ssl_critical: { max: 5, tags: 'rotating_light' },
   host_warn:    { max: 4, tags: 'warning' },
   host_ok:      { max: 3, tags: 'white_check_mark' },
+  reminder:     { max: 5, tags: 'rotating_light' },
 };
 // Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
 // avisos menos graves nunca la superan.
@@ -1040,7 +1044,7 @@ const alertPriority = (cfg, site) => validPriority(site.ntfyPriority) ?? validPr
 // Las cabeceras HTTP solo admiten ASCII; ntfy descodifica RFC 2047.
 const headerText = t => (/^[\x20-\x7e]*$/.test(t) ? t : `=?UTF-8?B?${Buffer.from(t, 'utf8').toString('base64')}?=`);
 
-function buildWebhookRequest(wh, site, result, type, priority = 5) {
+function buildWebhookRequest(wh, site, result, type, priority = 5, actions = '') {
   const [emoji, status] = ALERT_LABELS[type] || ['⚪', type.toUpperCase()];
   const detail = alertDetail(result);
   const msg = `${emoji} **${site.name}** ${status}\n${site.url}\n${detail}`;
@@ -1059,6 +1063,7 @@ function buildWebhookRequest(wh, site, result, type, priority = 5) {
         'X-Title': headerText(`${site.name} — ${status}`.replace(/[\r\n]+/g, ' ')),
         'X-Priority': String(Math.min(style.max, priority)),
         'X-Tags': style.tags,
+        ...(actions ? { 'X-Actions': actions } : {}),
       },
     };
   }
@@ -1081,7 +1086,7 @@ function buildWebhookRequest(wh, site, result, type, priority = 5) {
 async function sendWebhook(cfg, site, result, type) {
   const wh = resolveWebhook(cfg, site);
   if (!wh) return;
-  const { url, body, headers } = buildWebhookRequest(wh, site, result, type, alertPriority(cfg, site));
+  const { url, body, headers } = buildWebhookRequest(wh, site, result, type, alertPriority(cfg, site), ntfyActions(cfg, site, type));
   const u = new URL(url);
   const lib = u.protocol === 'https:' ? https : http;
   await new Promise((res, rej) => {
@@ -1093,6 +1098,49 @@ async function sendWebhook(cfg, site, result, type) {
     req.on('error', rej);
     req.write(body); req.end();
   });
+}
+
+// ─── Silenciar ────────────────────────────────────────────────────
+const MAX_MUTE_HOURS = 24 * 30;
+const isMuted = site => site.mutedUntil > Date.now();
+function muteSite(id, hours) {
+  const data = loadSites();
+  const site = data.sites.find(s => s.id === id);
+  if (!site) return null;
+  if (hours > 0) site.mutedUntil = Date.now() + Math.min(hours, MAX_MUTE_HOURS) * 3600000;
+  else delete site.mutedUntil;
+  saveSites(data);
+  return site;
+}
+
+// Enlace del botón «Silenciar»: vale 24 h, solo para ese servicio y solo para eso
+const muteSignature = text => crypto.createHmac('sha256', getSessionKey()).update(`mute:${text}`).digest('base64url');
+function muteToken(siteId, expires = Date.now() + 24 * 3600000) {
+  const text = Buffer.from(`${siteId}|${expires}`).toString('base64url');
+  return `${text}.${muteSignature(text)}`;
+}
+function readMuteToken(token) {
+  const [text, signature = ''] = String(token).split('.');
+  const expected = Buffer.from(muteSignature(text || '')), given = Buffer.from(signature);
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  const [id, expires] = Buffer.from(text, 'base64url').toString().split('|');
+  return Number(expires) > Date.now() ? id : null;
+}
+
+// Dirección del panel sin barra final; vacía si no es válida
+function publicBase(value) {
+  try {
+    const u = new URL(value);
+    if (!/^https?:$/.test(u.protocol) || /[,;]/.test(u.href)) return '';
+    return u.origin + u.pathname.replace(/\/+$/, '');
+  } catch { return ''; }
+}
+
+// Botones de la notificación de ntfy (la cabecera separa con «,» y «;»)
+function ntfyActions(cfg, site, type) {
+  const base = publicBase(cfg.publicUrl);
+  if (!base || !cfg.webhook?.ntfyActions || (type !== 'down' && type !== 'reminder')) return '';
+  return `http, Silenciar 1 h, ${base}/api/mute-link/${muteToken(site.id)}, method=POST, clear=true; view, Abrir panel, ${base}/admin`;
 }
 
 // Presets SMTP para proveedores conocidos
@@ -1168,7 +1216,8 @@ const alertState = {}; // { siteId: { consecutive: 0, notified: false, wasDown: 
 // Lo ya avisado se guarda en disco: tras reiniciar no se repite el «caído» y el
 // «recuperado» llega aunque el servicio volviera con StatusMon apagado.
 const ALERT_FLAGS = ['notified', 'wasDown', 'sslWarnSent', 'sslCriticalSent'];
-const newAlertState = () => ({ consecutive: 0, notified: false, wasDown: false, sslWarnSent: false, sslCriticalSent: false });
+const ALERT_TIMES = ['downSince', 'lastNotified'];
+const newAlertState = () => ({ consecutive: 0, notified: false, wasDown: false, sslWarnSent: false, sslCriticalSent: false, downSince: 0, lastNotified: 0 });
 let _savedAlerts = null; // lo último escrito; null = aún nada en este arranque
 function loadAlertState() {
   try {
@@ -1176,6 +1225,7 @@ function loadAlertState() {
     Object.entries(data).forEach(([id, flags]) => {
       alertState[id] = newAlertState();
       ALERT_FLAGS.forEach(k => { alertState[id][k] = flags?.[k] === true; });
+      ALERT_TIMES.forEach(k => { alertState[id][k] = Number(flags?.[k]) || 0; });
     });
   } catch (e) { if (e.code !== 'ENOENT') console.warn('[avisos] no se pudo leer alerts.json:', e.message); }
 }
@@ -1183,7 +1233,8 @@ function saveAlertState(skip = new Set()) {
   const data = {};
   Object.entries(alertState).forEach(([id, a]) => {
     const flags = ALERT_FLAGS.filter(k => a[k] && !(skip.has(id) && (k === 'notified' || k === 'wasDown')));
-    if (flags.length) data[id] = Object.fromEntries(flags.map(k => [k, true]));
+    const times = ALERT_TIMES.filter(k => a[k]).map(k => [k, a[k]]);
+    if (flags.length || times.length) data[id] = Object.fromEntries([...flags.map(k => [k, true]), ...times]);
   });
   const json = JSON.stringify(data);
   if (json === _savedAlerts) return;
@@ -1237,6 +1288,15 @@ async function handleAlerts(site, result) {
   if (cfg.maintenanceMode) return;
   if (site.maintenance) return;          // mantenimiento general del sitio (indefinido)
   if (inMaintenanceWindow(site)) return; // per-site maintenance window
+  // Silenciado: nada sale. Si se recupera entretanto, se olvida la caída
+  if (isMuted(site)) {
+    if (result.up && alertState[site.id]) {
+      Object.assign(alertState[site.id], { consecutive: 0, notified: false, wasDown: false, downSince: 0, lastNotified: 0 });
+      if (hb.isHeartbeat(site)) hb.setNotified(site.id, false);
+      saveAlertState();
+    }
+    return;
+  }
   if (!alertState[site.id]) alertState[site.id] = newAlertState();
   const a = alertState[site.id];
   const isHb = hb.isHeartbeat(site);
@@ -1247,18 +1307,28 @@ async function handleAlerts(site, result) {
 
   if (!result.up) {
     a.consecutive++;
+    if (!a.downSince) a.downSince = Date.now();
+    const remindMs = Number(cfg.alertReminderHours) * 3600000;
+    if (a.notified && remindMs > 0 && a.lastNotified && Date.now() - a.lastNotified >= remindMs) {
+      a.lastNotified = Date.now();
+      const still = `Sigue caído desde hace ${hb.fmtSpan(Date.now() - a.downSince)}`;
+      const reason = result.error || `HTTP ${result.statusCode}`;
+      notify(site, { ...result, error: null, detail: `${reason} · ${still}` }, 'reminder', { title: `🔴 ${site.name} sigue caído`, body: `${reason} · ${still}` });
+    }
+    // Avisado antes de guardar fechas (o desde otra versión): se cuenta desde ahora
+    if (a.notified && !a.lastNotified) a.lastNotified = Date.now();
     if (a.consecutive >= alertAfter && !a.notified && await blockingParent(site)) {
       // Cae porque cae aquello de lo que depende: ya se avisa de eso. Si al
       // volver sigue mal, se cuenta de nuevo.
       a.consecutive = 0;
     } else if (a.consecutive >= alertAfter && !a.notified) {
-      a.notified = true; a.wasDown = true;
+      a.notified = true; a.wasDown = true; a.lastNotified = Date.now();
       if (isHb) hb.setNotified(site.id, true);
       notify(site, result, 'down', { title: `🔴 ${site.name} caído`, body: result.error || `HTTP ${result.statusCode}` });
     }
   } else {
     const recovered = a.wasDown && a.notified;
-    a.consecutive = 0; a.notified = false; a.wasDown = false;
+    a.consecutive = 0; a.notified = false; a.wasDown = false; a.downSince = 0; a.lastNotified = 0;
     if (isHb) hb.setNotified(site.id, false);
     if (recovered) {
       notify(site, result, 'up', { title: `🟢 ${site.name} recuperado`, body: isHb ? alertDetail(result) : `Respuesta: ${result.responseTime}ms` });
@@ -1901,6 +1971,23 @@ app.delete('/api/sites/:id', (req, res) => {
   hb.remove(req.params.id);
   saveHistory(history);
   res.json({ ok: true });
+});
+
+// Silenciar los avisos de un servicio durante unas horas (0 = quitar)
+app.post('/api/sites/:id/mute', (req, res) => {
+  const hours = Number(req.body?.hours);
+  if (!Number.isFinite(hours) || hours < 0) return res.status(400).json({ error: 'Indica las horas' });
+  const site = muteSite(req.params.id, hours);
+  if (!site) return res.status(404).json({ error: 'Not found' });
+  res.json({ ok: true, mutedUntil: site.mutedUntil || null });
+});
+// El botón de la notificación: sin sesión, con su firma. Solo POST, para que
+// una vista previa del enlace no silencie nada
+app.post('/api/mute-link/:token', (req, res) => {
+  const id = readMuteToken(req.params.token);
+  const site = id && muteSite(id, 1);
+  if (!site) return res.status(404).json({ error: 'Enlace caducado o no válido' });
+  res.json({ ok: true, name: site.name, mutedUntil: site.mutedUntil });
 });
 
 // Pause/resume
