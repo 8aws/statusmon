@@ -2,28 +2,39 @@
 
 > **StatusMon será StatusVerse a partir de la v6.0.** Es el mismo proyecto con otro nombre.
 
-Monitor de uptime, rendimiento y análisis de respuesta self-hosted. Sin base de datos, sin dependencias externas, sin registro, sin telemetría.
+Monitor de uptime, rendimiento y copias de seguridad para tu propio servidor. Un contenedor, sin base de datos, sin registro y sin telemetría.
 
-![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker) ![PWA](https://img.shields.io/badge/PWA-instalable-5A0FC8) ![License](https://img.shields.io/badge/licencia-MIT-green)
+[![Versión](https://img.shields.io/github/v/release/8aws/statusmon?label=versi%C3%B3n)](https://github.com/8aws/statusmon/releases) [![Docker Pulls](https://img.shields.io/docker/pulls/espiralvex/statusmon)](https://hub.docker.com/r/espiralvex/statusmon) ![PWA](https://img.shields.io/badge/PWA-instalable-5A0FC8) ![License](https://img.shields.io/badge/licencia-MIT-green)
+
+[Instalar](#instalación-rápida) · [Actualizar](#actualizar) · [Tareas](#vigilar-tareas-heartbeats) · [Avisos](#avisos) · [Red StatusVerse](#red-statusverse) · [API](#api-rest) · [Cambios](CHANGELOG.md)
 
 ---
 
 ## Qué hace
 
-- **Monitoriza** HTTP/HTTPS, TCP, DNS y heartbeats con intervalo configurable
-- **Mide** tiempo de respuesta total, TTFB y tamaño de respuesta por separado
-- **Detecta** el stack tecnológico desde las cabeceras HTTP (nginx, Apache, PHP, Node, Cloudflare…)
-- **Analiza** certificados SSL: días hasta caducidad, emisor, CN
-- **Estadísticas** por sitio: P50/P75/P95/P99, media, desv. típica, uptime 24h/7d/total, MTBF, tendencia
-- **Historial de 7 días** a 1 check/min (10 080 entradas por sitio) con gráfica SVG interactiva
-- **Selector de rango temporal** en el detalle: 1h / 6h / 24h / 7d / personalizado (desde/hasta)
-- **Alertas** por correo (SMTP manual, presets Gmail/Outlook, o envío directo sin relay) y Web Push
-- **Notificaciones push** nativas en navegador y móvil (VAPID, sin servicio de terceros)
-- **Stats del servidor**: RAM, CPU%, disco, load average, temperatura — leídas de `/proc` sin dependencias
-- **Backups automáticos** de la configuración antes de cada actualización
-- **Actualización in-app**: sube un ZIP desde el panel y se aplica sin SSH
-- **PWA instalable** en móvil y escritorio, funciona offline
-- **Sin base de datos**: todo en ficheros JSON en un directorio bind-mounted
+**Vigila**
+- Webs HTTP/HTTPS, puertos TCP, DNS y certificados SSL, con intervalo configurable
+- Copias, cron y scripts: es la tarea la que avisa, y si no lo hace a tiempo salta la alerta
+- El propio servidor: RAM, CPU, disco, carga y temperatura, leídos de `/proc`
+
+**Mide**
+- Tiempo de respuesta, TTFB y tamaño, con historial de 7 días y rango a elegir
+- P50/P75/P95/P99, uptime 24h/7d/total, MTBF y tendencia por sitio
+- Tecnología detectada (nginx, Apache, PHP, Node, Cloudflare…)
+
+**Avisa**
+- ntfy, Discord, Slack, Telegram, webhook genérico, correo y notificaciones push
+- Con prioridad de ntfy a elegir, en general o por servicio, y ventanas de mantenimiento
+
+**Muestra**
+- Panel con icono y color por tipo de servicio, filtro por webs y tareas, etiquetas y varios órdenes
+- Página de estado pública, con colores propios, y servicios que puedes ocultar
+- Badges para tu web (`/badge/<nombre>`) y widget para incrustar (`/widget`)
+- PWA instalable en móvil y escritorio
+
+**Cuida los datos**
+- Todo en ficheros JSON, con escritura a prueba de cortes de luz y backups automáticos
+- Actualización desde el panel, sin SSH
 
 ---
 
@@ -107,7 +118,7 @@ Solo se necesitan para cambiar valores de arranque. El resto de la configuració
 | `BACKUPS_DIR` | `/backups` | Directorio de los backups |
 | `STATUSMON_BOOTSTRAPS` | nodo público | Puntos de entrada a la red, separados por comas. Vacía: red privada |
 
-Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.) se configuran desde **Ajustes → General** en el panel de admin, no mediante variables de entorno.
+Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.) se configuran desde **Ajustes → Servidor** en el panel de admin, no mediante variables de entorno.
 
 ---
 
@@ -124,10 +135,13 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── .jwtsecret           # Clave JWT (generada automáticamente)
 ├── .vapid.json          # Claves VAPID para Web Push (generadas automáticamente)
 ├── .push-subs.json      # Suscripciones Web Push activas
-├── backups/             # Backups automáticos pre-actualización
+├── peers.json           # Nodos conocidos de la red
+├── .nodekey             # Identidad de este nodo en la red (generada automáticamente)
 ├── favicons/            # Caché de favicons de los sitios
 └── releases/            # ZIPs de versiones aplicadas (para descarga desde el panel)
 ```
+
+Los backups van aparte, en `/backups` (`BACKUPS_DIR`).
 
 > **Nunca borres `.secret`** — se usa para descifrar las contraseñas SMTP guardadas. Si se pierde tendrás que reconfigurar el correo.
 
@@ -144,7 +158,7 @@ docker compose pull && docker compose up -d
 ### Desde el panel de admin
 
 1. Descarga el ZIP de la nueva versión.
-2. En **Admin → Ajustes → Actualización**: sube el ZIP y pulsa **Aplicar**.
+2. En **Admin → Ajustes → Sistema**: sube el ZIP y pulsa **Aplicar**.
 3. El servidor reinicia automáticamente (el panel cuenta atrás 12 segundos y recarga).
 
 ### Desde el servidor (SSH)
@@ -190,6 +204,14 @@ docker run --rm -v statusmon_data:/data -v $(pwd):/backup alpine \
 
 ---
 
+## Avisos
+
+En **Ajustes → Notificaciones** se elige el canal general; cada servicio puede tener el suyo en **Editar → Avanzado**.
+
+Con **ntfy**, escribe la URL de tu canal (`https://ntfy.sh/mi-canal` o la de tu servidor). El título y las etiquetas se ponen solos. La prioridad elegida, de 1 a 5, es la de las caídas: los avisos menos graves nunca la superan.
+
+---
+
 ## Red StatusVerse
 
 Varias instalaciones pueden unirse para comprobar, unas desde otras, si un servicio está caído de verdad. Se activa en **Ajustes → Red**.
@@ -223,6 +245,8 @@ El token se obtiene con `POST /api/auth/login`.
 | POST | `/api/sites/:id/ping-token` | * | Generar un token de ping nuevo (anula el anterior) |
 | POST | `/api/check/:id` | * | Forzar comprobación inmediata |
 | GET | `/api/health` | — | `{"ok":true,"version":"…","uptime":…}` — healthcheck público |
+| GET | `/badge/:nombre` | — | Badge SVG con el estado de un servicio público |
+| GET | `/api/network/map` | — | Nodos visibles de la red |
 | GET | `/api/nas` | * | Stats del servidor (RAM, CPU, disco, temperatura) |
 | GET | `/api/releases` | — | Lista de versiones disponibles |
 | POST | `/api/update/upload` | * | Subir ZIP de actualización |
@@ -289,6 +313,19 @@ volumes:
 
 ---
 
+## Conexiones salientes
+
+Además de tus servicios y avisos, StatusMon contacta con:
+
+- `api.github.com`, para saber si hay una versión nueva (como mucho una vez por hora)
+- `www.cloudflare.com`, para comparar la hora del servidor (cada 5 minutos)
+- `ipwho.is`, al arrancar y solo si no has elegido región
+- Otros nodos, solo si activas la red
+
+El navegador carga las tipografías y los iconos de `fonts.googleapis.com` y `cdn.jsdelivr.net`.
+
+---
+
 ## Estructura del proyecto
 
 ```
@@ -298,11 +335,13 @@ statusmon/
 │   ├── heartbeats.js      # Estado de las tareas (heartbeats)
 │   ├── push.js            # Web Push VAPID (RFC 8291, sin npm extra)
 │   ├── metrics/           # Lectura de métricas del host
-│   └── network/           # Peering entre instancias StatusMon
+│   └── network/           # Red StatusVerse: identidad, descubrimiento y verificación
 ├── public/
 │   ├── admin.html         # Panel de administración completo
 │   ├── status.html        # Página de estado pública
-│   ├── about.html         # Página de información
+│   ├── network.html       # Mapa y nodos de la red
+│   ├── about.html         # Instalación, releases y badges
+│   ├── widget.html        # Widget para incrustar
 │   ├── manifest.json      # PWA manifest
 │   ├── sw.js              # Service worker (cache + push handler)
 │   └── *.svg / *.png      # Iconos
