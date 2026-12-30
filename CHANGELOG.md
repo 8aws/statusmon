@@ -15,6 +15,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Idiomas propios**: un archivo en `/data/lang/` añade otro, sin reiniciar.
 - **Aviso de versión nueva**: comprobación diaria y un aviso por versión por los canales configurados. Activado de serie; se desactiva en Ajustes → Sistema.
 - **Aviso de imagen atrasada**: el panel indica si el contenedor, al recrearse, volvería a una versión anterior.
+- **Instalación automática** (desactivada de serie), a la hora elegida: solo versiones firmadas de la misma versión mayor.
+- **Volver a la versión anterior** desde el panel; y sola, si la nueva no llega a arrancar.
+- **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
+
+### Changed
+- La actualización por ZIP ya no escribe sobre la imagen: cada versión se guarda en `/data/app`, así que sobrevive a recrear el contenedor.
+- Las versiones mayores se actualizan cambiando la imagen; el ZIP las rechaza.
 
 ---
 

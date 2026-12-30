@@ -11,6 +11,9 @@ data/
 *.zip
 *.tar.gz
 *.bak
+
+# La clave de firma de las versiones vive fuera del repo; por si acaso
+*.pem
 docker-compose.zima.local.yml
 
 # Sistema operativo

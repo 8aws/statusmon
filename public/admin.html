@@ -1101,15 +1101,24 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           <button type="button" class="btn btn-sm" id="ver-check" onclick="checkVersionNow()">Comprobar ahora</button>
         </div>
         <div class="setting-sub" id="ver-image" style="display:none;color:var(--warn);margin:4px 0 8px"></div>
+        <div class="setting-row" id="ver-volume-row" style="display:none">
+          <div class="setting-sub" id="ver-volume"></div>
+          <button type="button" class="btn btn-sm" id="ver-rollback" onclick="rollbackUpdate()" style="display:none"></button>
+        </div>
         <div class="setting-row">
           <label for="cfg-update-check"><div class="setting-label">Avisarme de versiones nuevas</div><div class="setting-sub">Mira GitHub una vez al día y avisa una sola vez por versión, por tus canales</div></label>
           <label class="toggle"><input type="checkbox" id="cfg-update-check"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <label for="cfg-auto-update"><div class="setting-label">Instalarlas solas</div><div class="setting-sub">Solo versiones firmadas y de la misma versión mayor. Antes se copia /data y, si no arranca, se vuelve a la anterior</div><div class="setting-sub" id="auto-blocker" style="display:none;color:var(--warn)"></div></label>
+          <div style="display:flex;gap:8px;align-items:center"><select class="setting-input" id="cfg-auto-update-hour" style="width:84px;text-align:left" aria-label="Hora"></select><label class="toggle"><input type="checkbox" id="cfg-auto-update"><span class="toggle-slider"></span></label></div>
         </div>
       </div>
 
       <div class="settings-section">
         <div class="settings-section-title">Actualización</div>
         <div class="setting-sub" style="margin-bottom:10px">Sube o indica la URL del ZIP de la nueva versión. Se crea un backup de /data automáticamente antes de aplicar. El contenedor se reinicia solo.</div>
+        <div class="setting-sub" style="margin-bottom:10px">Las versiones mayores se actualizan cambiando la imagen del contenedor.</div>
 
         <div id="update-pending-banner" style="display:none;background:var(--accent2);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
@@ -1125,7 +1134,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         </div>
 
         <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-          <input id="update-url" class="setting-input" placeholder="https://…/statusmon-v5.x.y.zip" style="flex:1;min-width:200px;text-align:left">
+          <input id="update-url" class="setting-input" placeholder="https://…/statusmon-v6.x.y.zip" style="flex:1;min-width:200px;text-align:left">
           <button class="btn btn-sm" onclick="fetchUpdate()">Descargar</button>
         </div>
         <div style="font-size:12px;color:var(--muted);margin-bottom:8px">— o bien —</div>
@@ -1639,10 +1648,11 @@ textarea.setting-input{resize:vertical;line-height:1.5}
     </p>
     <ol style="font-size:12px;color:var(--muted);line-height:1.9;margin:0 0 16px 18px;padding:0">
       <li>Backup automático de <code>/data</code> en la carpeta de backups (<code>BACKUPS_DIR</code>, por defecto <code>/backups</code>)</li>
-      <li>Sobrescritura de <code>src/</code> y <code>public/</code> con los archivos del ZIP</li>
+      <li>La versión nueva se guarda en <code>/data</code>, sin tocar la anterior</li>
       <li><strong style="color:var(--down)">El servidor se detiene</strong> (<code>process.exit(0)</code>)</li>
       <li>Docker lo relanza automáticamente (<code>restart: unless-stopped</code>)</li>
     </ol>
+    <div id="uc-unsigned" style="display:none;border:1px solid var(--warn);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--warn);margin-bottom:10px">Este ZIP no lleva una firma comprobada: aplícalo solo si sabes de dónde sale.</div>
     <div style="background:var(--down2);border:1px solid var(--down);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--text);margin-bottom:18px">
       ⏱ El servicio estará <strong>inaccesible entre 5 y 20 segundos</strong>. La página se recargará sola en cuanto el servidor esté disponible de nuevo.
     </div>
@@ -1748,6 +1758,10 @@ async function openSettings(){
   document.getElementById('cfg-safety-flush').value=serverCfg.safetyFlushHours??24;
   document.getElementById('cfg-peers-memory').checked=serverCfg.peersMemoryOnly!==false;
   document.getElementById('cfg-update-check').checked=serverCfg.updateCheck!==false;
+  document.getElementById('cfg-auto-update').checked=serverCfg.autoUpdate===true;
+  const autoHour=document.getElementById('cfg-auto-update-hour');
+  autoHour.innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
+  autoHour.value=serverCfg.autoUpdateHour??4;
   document.getElementById('cfg-nas-interval').value=serverCfg.nasRefreshInterval||30;
   document.getElementById('cfg-maint').checked=serverCfg.maintenanceMode||false;
   fillTimezones();
@@ -2138,6 +2152,8 @@ async function saveSettings(){
     timezone:document.getElementById('cfg-timezone').value,
     language:document.getElementById('cfg-language').value||'es',
     updateCheck:document.getElementById('cfg-update-check').checked,
+    autoUpdate:document.getElementById('cfg-auto-update').checked,
+    autoUpdateHour:Number(document.getElementById('cfg-auto-update-hour').value),
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
     report:{enabled:document.getElementById('cfg-report-enabled').checked,day:Number(document.getElementById('cfg-report-day').value),hour:Number(document.getElementById('cfg-report-hour').value)},
     watchdog:{url:document.getElementById('cfg-watchdog-url').value.trim(),minutes:parseInt(document.getElementById('cfg-watchdog-min').value)||5},
@@ -4082,12 +4098,31 @@ async function loadVersionStatus(){
   try{
     const d=await(await apiFetch('/api/update/status')).json();
     const when=d.checkedAt?new Date(d.checkedAt).toLocaleString(I18N.locale):'';
-    document.getElementById('ver-status').textContent=d.latest?_t('Hay una versión nueva: v{0}', d.latest.version):when?_t('Estás al día'):_t('Aún no se ha comprobado');
+    document.getElementById('ver-status').textContent=d.latest?.major?_t('Hay una versión mayor: v{0} (cambia la imagen)', d.latest.version):d.latest?_t('Hay una versión nueva: v{0}', d.latest.version):when?_t('Estás al día'):_t('Aún no se ha comprobado');
     document.getElementById('ver-checked').textContent=when?_t('Comprobado: {0}', when):'';
     const img=document.getElementById('ver-image');
     img.style.display=d.imageBehind?'':'none';
     img.textContent=d.imageBehind?_t('El contenedor se creó con la imagen v{0}: si se recrea, volverás a esa versión. Actualiza también la imagen.', d.imageBehind):'';
+    document.getElementById('ver-volume-row').style.display=d.fromVolume||d.previous?'':'none';
+    document.getElementById('ver-volume').textContent=d.fromVolume?(d.image?_t('La v{0} está guardada en /data y se mantiene aunque recrees el contenedor (imagen v{1}).', d.current, d.image):_t('La v{0} está guardada en /data.', d.current)):'';
+    const back=document.getElementById('ver-rollback');
+    back.style.display=d.previous?'':'none';
+    back.textContent=d.previous?_t('Volver a la v{0}', d.previous):'';
+    back.dataset.version=d.previous||'';
+    const blocker=document.getElementById('auto-blocker');
+    blocker.style.display=d.autoBlocker?'':'none';
+    blocker.textContent=d.autoBlocker?_tm(d.autoBlocker):'';
+    document.getElementById('cfg-auto-update').disabled=!!d.autoBlocker;
   }catch{}
+}
+async function rollbackUpdate(){
+  const version=document.getElementById('ver-rollback').dataset.version;
+  if(!version||!confirm(_t('¿Volver a la v{0}? El servidor se reinicia y antes se copia /data.', version)))return;
+  const res=await apiFetch('/api/update/rollback',{method:'POST',headers:authHeaders()});
+  const d=await res.json().catch(()=>({}));
+  if(!res.ok)return showToast(d.error||_t('No se pudo volver atrás'),'error',5000);
+  closeSettings();
+  showRestartCountdown(12, _t('Volviendo a la v{0}…', d.version));
 }
 async function checkVersionNow(){
   const btn=document.getElementById('ver-check');
@@ -4106,7 +4141,8 @@ async function checkPendingUpdate(){
     const banner=document.getElementById('update-pending-banner');
     if(d.pending){
       banner.style.display='block';
-      document.getElementById('update-pending-ver').textContent=`v${d.version} · ${fmtSize(d.size)}`;
+      document.getElementById('update-pending-ver').textContent=`v${d.version} · ${fmtSize(d.size)} · ${d.signed?_t('firma comprobada'):_t('sin firma')}`;
+      document.getElementById('uc-unsigned').style.display=d.signed?'none':'';
     } else {
       banner.style.display='none';
     }
@@ -4202,7 +4238,7 @@ async function _doApplyUpdate() {
   btn.disabled = true; btn.textContent = _t('Aplicando…');
   _updateSteps = [
     {text:_t('Creando backup de /data…'),     status:'active'},
-    {text:_t('Copiando src/ y public/…'),      status:'pending'},
+    {text:_t('Instalando en /data…'),          status:'pending'},
     {text:_t('Deteniendo proceso…'),           status:'pending'},
     {text:_t('Esperando que Docker reinicie…'), status:'pending'},
   ];
@@ -4210,7 +4246,7 @@ async function _doApplyUpdate() {
   // Animate step 0→1 while the request is in flight (backup typically <1s)
   const stepTimer = setTimeout(() => {
     _upStep(0, _t('✓ Backup creado'), 'done');
-    _upStep(1, _t('Copiando src/ y public/…'), 'active');
+    _upStep(1, _t('Instalando en /data…'), 'active');
   }, 900);
   try {
     const d = await (await apiFetch('/api/update/apply', {method:'POST', headers:authHeaders()})).json();
@@ -4221,7 +4257,7 @@ async function _doApplyUpdate() {
       return;
     }
     _updateSteps[0] = {text:_t('✓ Backup: {0}', d.backup),                  status:'done'};
-    _updateSteps[1] = {text:_t('✓ Archivos aplicados · v{0}', d.version),   status:'done'};
+    _updateSteps[1] = {text:_t('✓ v{0} instalada', d.version),             status:'done'};
     _updateSteps[2] = {text:_t('✓ Proceso detenido (exit 0)'),             status:'done'};
     _updateSteps[3] = {text:_t('Esperando que Docker reinicie (0/30)…'),  status:'active'};
     renderUpdateLog();

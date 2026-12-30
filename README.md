@@ -126,6 +126,7 @@ Solo se necesitan para cambiar valores de arranque. El resto de la configuració
 | `PORT` | `3000` | Puerto interno del contenedor |
 | `DATA_DIR` | `/data` | Directorio donde se guardan todos los datos |
 | `BACKUPS_DIR` | `/backups` | Directorio de los backups |
+| `AUTO_RESTART` | — | Fuera de Docker: indica que algo vuelve a arrancar la app, para poder actualizarse sola |
 | `STATUSMON_BOOTSTRAPS` | nodo público | Puntos de entrada a la red, separados por comas. Vacía: red privada |
 
 Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.) se configuran desde **Ajustes → Servidor** en el panel de admin, no mediante variables de entorno.
@@ -153,6 +154,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── peers.json           # Nodos conocidos de la red
 ├── .nodekey             # Identidad de este nodo en la red (generada automáticamente)
 ├── favicons/            # Caché de favicons de los sitios
+├── app/                 # Versiones instaladas por ZIP (la que corre y la anterior)
 ├── lang/                # Idiomas añadidos por ti (opcional, no van en los backups)
 └── releases/            # ZIPs de versiones aplicadas (para descarga desde el panel)
 ```
@@ -167,38 +169,46 @@ Si `config.json` se daña y no hay ningún backup, el panel queda cerrado: arreg
 
 ## Actualizar
 
-StatusMon mira una vez al día si hay una versión nueva en GitHub y avisa **una vez por versión** por tus canales (webhook, correo y navegador). El panel lo muestra en **Ajustes → Sistema**, donde también se puede comprobar al momento o desactivar. No se actualiza solo.
+StatusMon mira una vez al día si hay una versión nueva en GitHub y avisa **una vez por versión** por tus canales (webhook, correo y navegador). El panel lo muestra en **Ajustes → Sistema**, donde también se puede comprobar al momento o desactivar.
 
-Lo recomendable es actualizar la imagen. Si actualizas desde el panel con el ZIP y después se recrea el contenedor, vuelve la versión de la imagen; el panel lo advierte.
+| Qué versión | Cómo se actualiza |
+|---|---|
+| Misma versión mayor (6.0 → 6.1) | Desde el panel con el ZIP, sola, o cambiando la imagen |
+| Versión mayor (6.x → 7.0) | Cambiando la imagen del contenedor |
 
-### Con Docker
+Una actualización por ZIP **no toca la imagen**: la versión nueva se guarda en `/data/app` y se arranca desde ahí, así que se mantiene aunque recrees el contenedor. Antes se copia `/data`; si la nueva no llega a arrancar, vuelve sola la anterior, y con **Volver a la anterior** lo haces tú. Cuando la imagen alcanza esa versión o la supera, manda la imagen.
+
+### Desde el panel
+
+1. En **Admin → Ajustes → Sistema**: indica la URL del ZIP o súbelo, y pulsa **Aplicar**.
+2. El servidor se reinicia (necesita `restart: unless-stopped`) y la página se recarga.
+
+### Sola
+
+En **Ajustes → Sistema → Instalarlas solas**, a la hora que elijas. Viene desactivado. Solo instala versiones **firmadas** por quien publica StatusMon y de la misma versión mayor. Fuera de Docker hace falta que algo vuelva a arrancar la app (pm2, systemd…) y definir `AUTO_RESTART=1`.
+
+### Cambiando la imagen
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-### Desde el panel de admin
-
-1. Descarga el ZIP de la nueva versión.
-2. En **Admin → Ajustes → Sistema**: sube el ZIP y pulsa **Aplicar**.
-3. El servidor reinicia automáticamente (el panel cuenta atrás 12 segundos y recarga).
-
-### Desde el servidor (SSH)
+### Compilando desde el código
 
 ```bash
-cd /opt/statusmon
-unzip statusmon-vNUEVA.zip     # ajusta las versiones
-cd statusmon-vNUEVA
-
-# Copia src/ y public/ sobre la instalación actual
-cp -r src/*    /opt/statusmon/statusmon-vACTUAL/src/
-cp -r public/* /opt/statusmon/statusmon-vACTUAL/public/
-
-# Reinicia el contenedor
-docker restart statusmon
+sh statusmon-vNUEVA/update.sh /ruta/a/statusmon
 ```
 
-> Los datos en `/data` nunca se tocan durante la actualización.
+> Los datos en `/data` nunca se borran al actualizar.
+
+### Publicar una versión firmada (mantenimiento)
+
+```bash
+node scripts/release-key.js          # una sola vez: crea la clave
+node scripts/sign-release.js v6.0.0  # tras subir la etiqueta y crearse el release
+```
+
+La clave privada se queda cifrada en el equipo de quien publica (`~/.statusmon/`) y la pública va en `src/release-key.pub`. El segundo comando crea el ZIP a partir de la etiqueta local, lo firma y lo sube con su firma. Una versión sin firmar no se instala sola.
 
 ---
 
@@ -400,6 +410,9 @@ El navegador carga las tipografías y los iconos de `fonts.googleapis.com` y `cd
 statusmon/
 ├── src/
 │   ├── server.js          # Backend Node.js + Express
+│   ├── boot.js            # Arranca la versión de /data y vuelve atrás si falla
+│   ├── installer.js       # Instala el ZIP de una versión
+│   ├── signature.js       # Firma de las versiones
 │   ├── heartbeats.js      # Estado de las tareas (heartbeats)
 │   ├── incidents.js       # Historial de incidencias y RSS
 │   ├── security.js        # Verificación en dos pasos (TOTP)
@@ -421,6 +434,7 @@ statusmon/
 │   ├── manifest.json      # PWA manifest
 │   ├── sw.js              # Service worker (cache + push handler)
 │   └── *.svg / *.png      # Iconos
+├── scripts/               # Clave y firma de las versiones
 ├── Dockerfile
 ├── docker-compose.yml
 ├── install.sh

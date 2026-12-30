@@ -1,3 +1,6 @@
+if (require('./boot').start()) return; // hay en /data una versión más nueva: arranca esa
+const boot = global.__statusmonBoot;
+
 const express = require('express');
 const https = require('https');
 const http = require('http');
@@ -77,6 +80,7 @@ const daily = require('./daily');
 const hostAlerts = require('./hostalerts');
 const weekly = require('./report');
 const updates = require('./updates');
+const signature = require('./signature');
 const httpOpts = require('./httpopts');
 const domains = require('./domain');
 const incidentLog = require('./incidents');
@@ -458,6 +462,8 @@ const DEFAULT_CONFIG = {
   publicUrl: '',           // dirección de este panel, para los enlaces de los avisos
   language: 'es',          // idioma de los avisos (correo, ntfy, Telegram…)
   updateCheck: true,       // mirar cada día si hay versión nueva y avisar una vez
+  autoUpdate: false,       // instalar sola las versiones firmadas (no las mayores)
+  autoUpdateHour: 4,       // a qué hora (en la zona de los avisos)
   nasRefreshInterval: 30,  // seconds between NAS stats cache refresh
   historyFlushMode: 'shutdown', // 'shutdown' | '5min' | '30min' | 'everycheck'
   peersMemoryOnly: true,        // peers.json only written on shutdown
@@ -1116,6 +1122,8 @@ const ALERT_LABELS = {
   size_warn: ['🟠', 'COPIA MUY PEQUEÑA'],
   report: ['📊', 'RESUMEN SEMANAL'],
   update: ['⬆️', 'VERSIÓN NUEVA'],
+  updated: ['✅', 'ACTUALIZADO'],
+  update_fail: ['⚠️', 'SIN ACTUALIZAR'],
 };
 const NTFY_STYLE = {
   down:         { max: 5, tags: 'rotating_light' },
@@ -1130,6 +1138,8 @@ const NTFY_STYLE = {
   size_warn:    { max: 4, tags: 'warning' },
   report:       { max: 3, tags: 'bar_chart' },
   update:       { max: 3, tags: 'arrow_up' },
+  updated:      { max: 3, tags: 'white_check_mark' },
+  update_fail:  { max: 4, tags: 'warning' },
 };
 // Prioridad elegida para las caídas (1-5): la del sitio, la general o 5. Los
 // avisos menos graves nunca la superan.
@@ -1627,10 +1637,20 @@ function checkReport() {
 }
 
 // ─── Versión nueva ────────────────────────────────────────────────
-// package.json no lo toca la actualización por ZIP: en un contenedor dice con qué
-// imagen se creó, que es a la que se vuelve si se recrea
-const IMAGE_VERSION = require('../package.json').version;
 const inContainer = () => fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
+// Instalar sola exige poder comprobar la firma y que algo la vuelva a arrancar
+const RELEASE_KEY = (() => { try { return fs.readFileSync(path.join(__dirname, 'release-key.pub'), 'utf8'); } catch { return null; } })();
+const autoBlocker = () => (!RELEASE_KEY ? 'Esta versión no lleva la clave para comprobar la firma'
+  : !inContainer() && !process.env.AUTO_RESTART ? 'Solo en Docker: al terminar hace falta que algo vuelva a arrancar la app'
+    : null);
+const autoHour = cfg => Math.min(23, Math.max(0, Math.trunc(Number(cfg.autoUpdateHour ?? 4)) || 0));
+const isMajor = version => boot.major(version) !== boot.major(boot.IMAGE_VERSION);
+
+function notifyUpdate(type, title, text) {
+  const cfg = loadConfig();
+  const site = { id: 'update', name: 'StatusMon', url: cfg.publicUrl || require('os').hostname() };
+  notify(site, { up: type !== 'update_fail', detail: text }, type, { title, body: text.split('\n')[0] });
+}
 
 async function checkVersion({ force = false } = {}) {
   const cfg = loadConfig();
@@ -1640,7 +1660,7 @@ async function checkVersion({ force = false } = {}) {
   if (publishedFailed || !releases.length) return false; // sin conexión: se vuelve a intentar
   const latest = updates.newest(releases, APP_VERSION);
   const { versionNotified } = loadState();
-  saveState({ versionCheckedAt: Date.now(), latestVersion: latest && { version: latest.version, date: latest.date, title: latest.title, changelog: latest.changelog, downloadUrl: latest.downloadUrl } });
+  saveState({ versionCheckedAt: Date.now(), latestVersion: latest && { version: latest.version, date: latest.date, title: latest.title, changelog: latest.changelog, downloadUrl: latest.downloadUrl, signed: !!latest.sigUrl } });
   if (!latest || latest.version === versionNotified || cfg.updateCheck === false) return true;
   const devices = push ? push.getSubscriptionCount() : 0;
   if (!resolveWebhook(cfg, {}) && !cfg.smtp?.enabled && !devices) return true; // saldrá cuando haya un canal
@@ -1648,25 +1668,31 @@ async function checkVersion({ force = false } = {}) {
   const text = [
     tn('Hay una versión nueva: v{0} (tienes la v{1}).', latest.version, APP_VERSION),
     latest.changelog ? tn('Novedades: {0}', latest.changelog) : '',
-    tn('Se actualiza desde Ajustes → Sistema o cambiando la imagen del contenedor.'),
+    isMajor(latest.version) ? tn('Es una versión mayor: se actualiza cambiando la imagen del contenedor.')
+      : cfg.autoUpdate && !autoBlocker() ? tn('Se instalará sola a las {0}:00, cuando esté firmada.', autoHour(cfg))
+        : tn('Se actualiza desde Ajustes → Sistema o cambiando la imagen del contenedor.'),
   ].filter(Boolean).join('\n');
-  const site = { id: 'update', name: 'StatusMon', url: cfg.publicUrl || require('os').hostname() };
-  notify(site, { up: true, detail: text }, 'update', { title: tn('⬆️ StatusMon v{0} disponible', latest.version), body: tn('Tienes la v{0}', APP_VERSION) });
+  notifyUpdate('update', tn('⬆️ StatusMon v{0} disponible', latest.version), text);
   return true;
 }
 
-app.get('/api/update/status', (req, res) => {
+app.get('/api/update/status', requireAuth, (req, res) => {
   const state = loadState();
   // Tras actualizar, lo guardado puede ser ya lo que está corriendo
   const latest = state.latestVersion && updates.compare(state.latestVersion.version, APP_VERSION) > 0 ? state.latestVersion : null;
   res.json({
     current: APP_VERSION,
-    latest,
+    latest: latest && { ...latest, major: isMajor(latest.version) },
     checkedAt: state.versionCheckedAt || null,
-    imageBehind: inContainer() && updates.compare(IMAGE_VERSION, APP_VERSION) < 0 ? IMAGE_VERSION : null,
+    image: inContainer() ? boot.IMAGE_VERSION : null,
+    fromVolume: boot.running !== 'image',
+    previous: installer.previous(),
+    autoBlocker: autoBlocker(),
+    // Solo en instalaciones actualizadas con un ZIP antes de que se guardaran en /data
+    imageBehind: inContainer() && boot.running === 'image' && updates.compare(boot.IMAGE_VERSION, APP_VERSION) < 0 ? boot.IMAGE_VERSION : null,
   });
 });
-app.post('/api/update/check', async (req, res) => {
+app.post('/api/update/check', requireAuth, async (req, res) => {
   if (!await checkVersion({ force: true })) return res.status(502).json({ error: 'No se pudo consultar GitHub' });
   res.json({ ok: true });
 });
@@ -2518,7 +2544,6 @@ function listBackups() {
 const UPDATE_DIR = path.join(DATA_DIR, 'updates');
 const UPDATE_ZIP = path.join(UPDATE_DIR, 'pending.zip');
 const UPDATE_META = path.join(UPDATE_DIR, 'meta.json');
-const APP_DIR = path.join(__dirname, '..');
 
 function downloadToFile(url, dest, _redirects) {
   if ((_redirects || 0) > 5) return Promise.reject(new Error('Demasiadas redirecciones'));
@@ -2546,38 +2571,88 @@ function downloadToFile(url, dest, _redirects) {
   });
 }
 
-// El actualizador solo copia archivos: una versión con dependencias nuevas no
-// arrancaría. Devuelve las que faltan o tienen otra versión mayor.
-function missingPackages(pkg) {
-  return Object.entries(pkg.dependencies || {}).filter(([name, range]) => {
-    try {
-      const have = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'node_modules', name, 'package.json'), 'utf8')).version;
-      const want = /\d+/.exec(range);
-      return !!want && want[0] !== have.split('.')[0];
-    } catch { return true; }
-  }).map(([name]) => name);
+const installer = require('./installer')(boot, APP_VERSION);
+let installing = false;
+
+const restartSoon = () => setTimeout(() => process.exit(0), 600);
+
+// Copia de /data (con lo que aún está en memoria, que al reiniciar se perdería)
+function backupBeforeChange(label) {
+  flushHistoryNow();
+  if (metricsHistory.length) atomicWriteFileSync(METRICS_FILE, JSON.stringify(metricsHistory));
+  return createBackup(label);
 }
 
-function inspectUpdateZip(zipPath) {
+function applyZip(zipFile) {
+  const info = installer.inspect(zipFile);
+  const backup = backupBeforeChange('pre-update');
+  installer.install(zipFile);
+  try { fs.copyFileSync(zipFile, path.join(RELEASES_DIR, `statusmon-v${info.version}.zip`)); }
+  catch (e) { console.warn(`[update] No se pudo guardar ZIP en releases: ${e.message}`); }
+  return { version: info.version, backup: backup.name };
+}
+
+// Instala sola la última firmada de la misma versión mayor, a la hora elegida
+async function autoUpdate(now = Date.now()) {
+  const cfg = loadConfig();
+  if (!cfg.autoUpdate || installing || autoBlocker()) return;
+  if (maintenance.wallClock(now, maintenanceZone(cfg)).hour !== autoHour(cfg)) return;
+  publishedCheckedAt = 0; // se firma después de publicar: hay que volver a mirar
+  const releases = await getPublishedReleases();
+  if (publishedFailed) return;
+  const next = updates.newest(releases.filter(r => !isMajor(r.version)), APP_VERSION);
+  if (!next || !next.sigUrl || next.version === loadState().autoSkip) return;
+  installing = true;
+  const dir = path.join(UPDATE_DIR, 'auto');
   try {
-    const listing = execSync(`unzip -l "${zipPath}"`, { timeout: 10000, encoding: 'utf8' });
-    const rootMatch = listing.match(/\s(status(?:mon|verse)-v[\d.+]+)\//i);
-    const rootDir = rootMatch ? rootMatch[1] : null;
-    let version = rootDir ? rootDir.replace(/^status(mon|verse)-v/i, '') : 'desconocida';
-    let missing = [];
-    try {
-      const pkgPath = rootDir ? `${rootDir}/package.json` : 'package.json';
-      const pkgRaw = execSync(`unzip -p "${zipPath}" "${pkgPath}"`, { timeout: 5000, encoding: 'utf8' });
-      const pkg = JSON.parse(pkgRaw);
-      if (pkg.version) version = pkg.version;
-      missing = missingPackages(pkg);
-    } catch {}
-    if (missing.length) throw Object.assign(new Error(`La v${version} necesita componentes que esta instalación no tiene (${missing.join(', ')}). Actualiza la imagen de Docker en vez de usar el ZIP`), { readable: true });
-    const size = fs.statSync(zipPath).size;
-    return { version, rootDir, size, ts: Date.now() };
-  } catch(e) {
-    throw e.readable ? e : new Error(`No se pudo leer el ZIP: ${e.message}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const zip = path.join(dir, 'release.zip');
+    await downloadToFile(next.downloadUrl, zip);
+    await downloadToFile(next.sigUrl, zip + '.sig');
+    if (!signature.verify(next.version, fs.readFileSync(zip), fs.readFileSync(zip + '.sig', 'utf8'), RELEASE_KEY)) {
+      throw Object.assign(new Error('La firma del ZIP no es válida: no se instala'), { readable: true });
+    }
+    if (installer.inspect(zip).version !== next.version) throw Object.assign(new Error('El ZIP no trae la versión anunciada'), { readable: true });
+    applyZip(zip);
+    saveState({ updateNotice: { from: APP_VERSION, to: next.version } });
+    fs.rmSync(dir, { recursive: true, force: true });
+    restartSoon();
+  } catch (e) {
+    console.warn('[update]', e.message);
+    fs.rmSync(dir, { recursive: true, force: true });
+    installing = false;
+    if (!e.readable) return; // fallo de red o de disco: mañana se reintenta
+    saveState({ autoSkip: next.version });
+    notifyUpdate('update_fail', tn('⚠️ StatusMon no se ha actualizado'), tn('La v{0} no se ha instalado: {1}', next.version, tnm(e.message)));
   }
+}
+
+// Al arrancar: contar cómo acabó la última actualización
+function reportUpdate() {
+  const app = boot.read();
+  if (app.failed) {
+    const { failed, ...rest } = app;
+    boot.write(rest);
+    saveState({ autoSkip: failed, updateNotice: null });
+    return notifyUpdate('update_fail', tn('⚠️ StatusMon no se ha actualizado'), tn('La v{0} no llegó a arrancar: se ha vuelto a la v{1}.', failed, APP_VERSION));
+  }
+  const { updateNotice } = loadState();
+  if (!updateNotice || updateNotice.to !== APP_VERSION) return;
+  saveState({ updateNotice: null });
+  notifyUpdate('updated', tn('✅ StatusMon actualizado a la v{0}', APP_VERSION), tn('StatusMon se ha actualizado solo de la v{0} a la v{1}.', updateNotice.from, APP_VERSION));
+}
+
+// ¿Trae el ZIP de esa dirección su firma al lado? Si la trae y no cuadra, fuera
+async function signedDownload(url, zipFile, version) {
+  if (!RELEASE_KEY) return false;
+  const sigFile = zipFile + '.sig';
+  let text = '';
+  try { await downloadToFile(url + '.sig', sigFile); text = fs.readFileSync(sigFile, 'utf8').trim(); } catch {}
+  if (!/^[A-Za-z0-9+/]{86}==$/.test(text)) return false;
+  if (!signature.verify(version, fs.readFileSync(zipFile), text, RELEASE_KEY)) {
+    throw new Error('La firma del ZIP no es válida: no se instala');
+  }
+  return true;
 }
 
 // GET /api/update/pending
@@ -2596,7 +2671,8 @@ app.post('/api/update/fetch', requireAuth, async (req, res) => {
   try {
     fs.mkdirSync(UPDATE_DIR, { recursive: true });
     await downloadToFile(url, UPDATE_ZIP);
-    const meta = { ...inspectUpdateZip(UPDATE_ZIP), source: url };
+    const info = installer.inspect(UPDATE_ZIP);
+    const meta = { ...info, source: url, signed: await signedDownload(url, UPDATE_ZIP, info.version) };
     fs.writeFileSync(UPDATE_META, JSON.stringify(meta));
     res.json({ ok: true, ...meta });
   } catch(e) {
@@ -2613,7 +2689,7 @@ app.post('/api/update/upload', requireAuth,
     try {
       fs.mkdirSync(UPDATE_DIR, { recursive: true });
       fs.writeFileSync(UPDATE_ZIP, req.body);
-      const meta = { ...inspectUpdateZip(UPDATE_ZIP), source: 'upload' };
+      const meta = { ...installer.inspect(UPDATE_ZIP), source: 'upload', signed: false };
       fs.writeFileSync(UPDATE_META, JSON.stringify(meta));
       res.json({ ok: true, ...meta });
     } catch(e) {
@@ -2624,70 +2700,34 @@ app.post('/api/update/upload', requireAuth,
 );
 
 // POST /api/update/apply — aplica actualización pendiente y reinicia
-app.post('/api/update/apply', requireAuth, async (req, res) => {
+app.post('/api/update/apply', requireAuth, (req, res) => {
   if (!fs.existsSync(UPDATE_ZIP)) return res.status(404).json({ error: 'Sin actualización pendiente' });
+  if (installing) return res.status(409).json({ error: 'Ya hay una actualización en marcha' });
   try {
-    let meta = {};
-    try { meta = JSON.parse(fs.readFileSync(UPDATE_META, 'utf8')); } catch {}
-
-    // 1. Backup automático de /data antes de aplicar, con lo que aún está en memoria:
-    // al reiniciar se perdería
-    flushHistoryNow();
-    if (metricsHistory.length) atomicWriteFileSync(METRICS_FILE, JSON.stringify(metricsHistory));
-    const backup = createBackup('pre-update');
-
-    // 2. Extraer ZIP en directorio temporal
-    const extractDir = path.join(UPDATE_DIR, 'extracted');
-    fs.rmSync(extractDir, { recursive: true, force: true });
-    fs.mkdirSync(extractDir, { recursive: true });
-    execSync(`unzip -o "${UPDATE_ZIP}" -d "${extractDir}"`, { timeout: 60000 });
-
-    // 3. Determinar carpeta raíz dentro del ZIP
-    // Filtramos __MACOSX, ficheros ocultos y entradas que no sean directorios
-    // (macOS añade __MACOSX/ a los ZIPs comprimidos con Finder)
-    const entries = fs.readdirSync(extractDir).filter(e => {
-      if (e.startsWith('.') || e === '__MACOSX') return false;
-      return fs.statSync(path.join(extractDir, e)).isDirectory();
-    });
-    const rootDir = (entries.length === 1)
-      ? path.join(extractDir, entries[0])
-      : extractDir;
-
-    // 4. Copiar src/ y public/ al directorio de la app
-    const srcSrc = path.join(rootDir, 'src');
-    const pubSrc = path.join(rootDir, 'public');
-    console.log(`[update] rootDir=${rootDir} srcExists=${fs.existsSync(srcSrc)} pubExists=${fs.existsSync(pubSrc)}`);
-    if (!fs.existsSync(srcSrc) && !fs.existsSync(pubSrc)) {
-      throw new Error(`ZIP no contiene src/ ni public/ bajo "${path.basename(rootDir)}". Comprueba la estructura del ZIP.`);
-    }
-    if (fs.existsSync(srcSrc)) {
-      execSync(`cp -rf "${srcSrc}/." "${path.join(APP_DIR, 'src')}/"`, { timeout: 15000 });
-      console.log(`[update] src/ copiado a ${path.join(APP_DIR, 'src')}`);
-    }
-    if (fs.existsSync(pubSrc)) {
-      execSync(`cp -rf "${pubSrc}/." "${path.join(APP_DIR, 'public')}/"`, { timeout: 15000 });
-      console.log(`[update] public/ copiado a ${path.join(APP_DIR, 'public')}`);
-    }
-
-    // 5. Guardar ZIP en RELEASES_DIR (bind-mounted) para que persista tras la actualización
-    if (meta.version) {
-      const zipDest = path.join(RELEASES_DIR, `statusmon-v${meta.version}.zip`);
-      try {
-        fs.copyFileSync(UPDATE_ZIP, zipDest);
-        console.log(`[update] ZIP guardado en ${zipDest}`);
-      } catch(e) {
-        console.warn(`[update] No se pudo guardar ZIP en releases: ${e.message}`);
-      }
-    }
-
-    // 6. Limpiar directorio de actualización
+    const { version, backup } = applyZip(UPDATE_ZIP);
+    installing = true;
+    saveState({ autoSkip: null }); // se ha pedido a mano
     fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
+    // Responder y salir — Docker (restart: unless-stopped) relanza automáticamente
+    res.json({ ok: true, backup, version, message: 'Reiniciando…' });
+    restartSoon();
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
-    // 7. Responder y salir — Docker (restart: unless-stopped) relanza automáticamente
-    res.json({ ok: true, backup: backup.name, version: meta.version, message: 'Reiniciando…' });
-    setTimeout(() => process.exit(0), 600);
-
-  } catch(e) {
+// POST /api/update/rollback — vuelve a la versión anterior y reinicia
+app.post('/api/update/rollback', requireAuth, (req, res) => {
+  if (!installer.previous()) return res.status(400).json({ error: 'No hay una versión anterior a la que volver' });
+  if (installing) return res.status(409).json({ error: 'Ya hay una actualización en marcha' });
+  try {
+    backupBeforeChange('pre-rollback');
+    const version = installer.rollback();
+    installing = true;
+    saveState({ autoSkip: APP_VERSION }); // que no la reinstale sola esta noche
+    res.json({ ok: true, version });
+    restartSoon();
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
@@ -3527,12 +3567,14 @@ function getPublishedReleases() {
   publishedRequest = publishedRequest || fetchJson(RELEASES_API).then(list => {
     publishedReleases = list.filter(r => !r.draft && !r.prerelease && /^v\d/.test(r.tag_name || '')).map(r => {
       const zip = (r.assets || []).find(a => isReleaseZip(a.name));
+      const sig = zip && (r.assets || []).find(a => a.name === `${zip.name}.sig`);
       return {
         version: r.tag_name.slice(1),
         date: (r.published_at || '').slice(0, 10),
         title: r.name || r.tag_name,
         changelog: r.html_url,
         ...(zip ? { downloadUrl: zip.browser_download_url, size: zip.size } : {}),
+        ...(sig ? { sigUrl: sig.browser_download_url } : {}),
         available: !!zip,
       };
     });
@@ -3887,7 +3929,9 @@ app.listen(PORT, () => {
   setTimeout(() => { beatWatchdog(true).catch(() => {}); checkReport(); }, 10000);
   setInterval(() => beatWatchdog().catch(() => {}), 30000);
   setInterval(checkReport, 60000);
-  const versionTick = () => checkVersion().catch(e => console.warn('[version]', e.message));
+  boot.confirm(); // la versión recién instalada ha arrancado
+  setTimeout(() => { try { reportUpdate(); } catch (e) { console.warn('[update]', e.message); } }, 25000);
+  const versionTick = () => checkVersion().then(() => autoUpdate()).catch(e => console.warn('[version]', e.message));
   setTimeout(versionTick, 30000);
   setInterval(versionTick, 3600000);
   setTimeout(() => checkDomains().catch(() => {}), 8000);
