@@ -7,7 +7,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ## [Sin publicar] — 6.0 (StatusVerse)
 
-**Al actualizar:** quien tenga el navegador en un idioma distinto del español verá la aplicación en inglés. Se cambia con el selector de idioma.
+**Al actualizar:**
+- Quien tenga el navegador en un idioma distinto del español verá la aplicación en inglés. Se cambia con el selector de idioma.
+- El contenedor deja de ejecutarse como root: en el primer arranque, las carpetas de datos y copias pasan a ser del usuario 1000. Si algo tuyo lee esas carpetas desde fuera, ten en cuenta el cambio; `PUID`/`PGID` eligen otro usuario y `PUID=0` lo deja como antes.
+- El panel ya no se puede incrustar en otra web. La página de estado, el widget, la pantalla y las páginas de cliente sí.
 
 ### Added
 - **Idiomas**: español e inglés en todas las páginas, los mensajes de error, el RSS y los avisos. Selector en la página pública, el acceso, Red, Acerca de y Ajustes → Apariencia.
@@ -32,6 +35,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Histórico a largo plazo**: lo de más de 400 días se archiva por años, comprimido y cifrado, sigue saliendo en los informes y se puede descargar.
 - **Cosmos Cloud**: sus rutas se añaden como servicios, y avisa si un contenedor se para o deja de estar sano. Con una clave de API de solo lectura.
 - **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
+
+### Security
+- El contenedor corre sin privilegios.
+- Cabeceras de seguridad (política de contenido, anti-incrustado del panel, `nosniff`, referente) y sin `X-Powered-By`.
+- Node 24 en lugar de Node 20, ya sin soporte; la imagen ya no incluye npm.
+- Dependencias fijadas con `package-lock.json` y actualizadas (entre ellas nodemailer 11): sin avisos conocidos de `npm audit`.
 
 ### Changed
 - Los fallos durante un mantenimiento ya no restan disponibilidad ni cuentan como caídas: son paradas, que se guardan y muestran aparte.

@@ -93,6 +93,8 @@ docker compose up -d
 
 Los datos (configuración, historial, credenciales) viven en esas carpetas del host y sobreviven a las actualizaciones. Sin ellas se perderían al recrear el contenedor.
 
+StatusMon **no se ejecuta como root**: al arrancar pone esas carpetas a nombre del usuario 1000 y corre como él. Con `PUID` y `PGID` eliges otro (por ejemplo, el de tu usuario del NAS). Si no puede hacerlo con seguridad (la carpeta no parece de StatusMon, el sistema de archivos no lo permite o usas la red del anfitrión con un puerto por debajo de 1024), sigue como root y lo dice en `docker logs`.
+
 La página `/about` de cualquier instalación tiene las instrucciones para QNAP, Synology, ZimaOS, VPS y Cosmos, y un generador de `docker-compose.yml`. Con el ZIP del código, `sh install.sh --port 8080 --data /ruta/datos` hace lo mismo.
 
 ### 2. Proxy inverso (opcional)
@@ -127,6 +129,7 @@ Solo se necesitan para cambiar valores de arranque. El resto de la configuració
 | `PORT` | `3000` | Puerto interno del contenedor |
 | `DATA_DIR` | `/data` | Directorio donde se guardan todos los datos |
 | `BACKUPS_DIR` | `/backups` | Directorio de los backups |
+| `PUID` / `PGID` | `1000` | Usuario y grupo con los que corre el contenedor. `PUID=0`: como root |
 | `AUTO_RESTART` | — | Fuera de Docker: indica que algo vuelve a arrancar la app, para poder actualizarse sola |
 | `STATUSMON_BOOTSTRAPS` | nodo público | Puntos de entrada a la red, separados por comas. Vacía: red privada |
 
@@ -317,6 +320,8 @@ En cada línea, la parte izquierda es la frase en español (no la cambies) y la 
 En **Ajustes** se activa la verificación en dos pasos (TOTP) y se ven las sesiones abiertas. Guarda los códigos de recuperación: sin ellos y sin la aplicación de códigos no se puede entrar.
 
 La página pública no muestra las direcciones de los servicios salvo que actives **Ajustes → Apariencia → Mostrar direcciones**.
+
+Las páginas solo cargan código de la propia instalación (las tipografías e iconos vienen de Google Fonts y jsDelivr). El panel no se puede incrustar en otra web; la página de estado, el widget, la pantalla y las páginas de cliente sí. HTTPS y HSTS son cosa de tu proxy.
 
 ---
 
@@ -516,6 +521,7 @@ El navegador carga las tipografías y los iconos de `fonts.googleapis.com` y `cd
 statusmon/
 ├── src/
 │   ├── server.js          # Backend Node.js + Express
+│   ├── headers.js         # Cabeceras de seguridad
 │   ├── boot.js            # Arranca la versión de /data y vuelve atrás si falla
 │   ├── installer.js       # Instala el ZIP de una versión
 │   ├── signature.js       # Firma de las versiones
@@ -553,6 +559,7 @@ statusmon/
 │   └── *.svg / *.png      # Iconos
 ├── scripts/               # Clave y firma de las versiones
 ├── Dockerfile
+├── docker-entrypoint.sh  # Arranque sin privilegios
 ├── docker-compose.yml
 ├── install.sh
 └── README.md

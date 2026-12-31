@@ -95,6 +95,9 @@ const registerNetworkRoutes = require('./network/routes');
 let push = null;
 try { push = require('./push'); } catch(e) { console.warn('Push module unavailable:', e.message); }
 const app = express();
+const headers = require('./headers');
+app.disable('x-powered-by');
+app.use(headers.protect);
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
@@ -4628,6 +4631,7 @@ app.delete('/api/clients/:id', (req, res) => {
 
 // El enlace lleva la clave: que no viaje como referente a otros sitios ni se indexe
 const privatePage = file => (req, res) => {
+  headers.embeddable(res);
   res.set({ 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
   res.sendFile(path.join(__dirname, '../public', file));
 };
@@ -4655,6 +4659,7 @@ function sendStatusPage(req, res, tag) {
   const base = publicBase(cfg.publicUrl) || `${proto}://${host}`;
   // La etiqueta sale de la dirección: solo se repite si es de algo publicado
   const known = tag && loadSites().sites.some(s => s.public !== false && (s.tags || []).some(x => x.toLowerCase() === tag.toLowerCase()));
+  headers.embeddable(res);
   res.type('html').send(share.page(fs.readFileSync(path.join(__dirname, '../public/status.html'), 'utf8'), {
     title: `${known ? `${tag} · ` : ''}${cfg.statusPage?.title || t('Estado de los servicios')}`,
     description: t('Disponibilidad de los servicios en tiempo real'),
@@ -4715,9 +4720,10 @@ app.get('/releases/latest', (req, res) => {
 });
 
 // Widget (embeddable iframe)
-app.get('/pantalla', (req, res) => res.sendFile(path.join(__dirname, '../public/wall.html')));
-app.get('/widget', (req, res) => res.sendFile(path.join(__dirname, '../public/widget.html')));
-app.get('/widget/:tag', (req, res) => res.sendFile(path.join(__dirname, '../public/widget.html')));
+const embedded = file => (req, res) => { headers.embeddable(res); res.sendFile(path.join(__dirname, '../public', file)); };
+app.get('/pantalla', embedded('wall.html'));
+app.get('/widget', embedded('widget.html'));
+app.get('/widget/:tag', embedded('widget.html'));
 
 // Tag filter routes — must be after all /api/* routes
 app.get('/:tag', (req, res, next) => {

@@ -42,6 +42,7 @@ echo "→ Actualizando Dockerfile y package.json..."
 cp "$SCRIPT_DIR/Dockerfile" "$TARGET/Dockerfile"
 cp "$SCRIPT_DIR/package.json" "$TARGET/package.json"
 cp "$SCRIPT_DIR/package-lock.json" "$TARGET/package-lock.json"
+cp "$SCRIPT_DIR/docker-entrypoint.sh" "$TARGET/docker-entrypoint.sh"
 
 # Reconstruir y reiniciar
 echo "→ Reconstruyendo contenedor (los datos se conservan)..."
