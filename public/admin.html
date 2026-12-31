@@ -1210,6 +1210,28 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       </div>
 
       <div class="settings-section">
+        <div class="settings-section-title">Claves de API</div>
+        <div class="setting-sub" style="margin-bottom:10px">Para que un despliegue abra su mantenimiento, o tu web dé de alta lo que quiere vigilar. Cada clave solo puede hacer lo que marques.</div>
+        <div id="key-list" style="font-size:12px"></div>
+        <label for="key-name" class="setting-label" style="display:block;margin-top:10px">Nombre de la clave</label>
+        <input type="text" class="setting-input full" id="key-name" maxlength="60" placeholder="Despliegue de la web" autocomplete="off">
+        <div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:12px">
+          <label style="display:flex;gap:8px;align-items:center;margin:0;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="key-maint" style="width:auto;margin:0" checked onchange="keyFormChanged()"> <span>Abrir y cerrar mantenimientos</span></label>
+          <label style="display:flex;gap:8px;align-items:center;margin:0;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="key-create" style="width:auto;margin:0" onchange="keyFormChanged()"> <span>Dar de alta servicios</span></label>
+        </div>
+        <div id="key-scope" style="margin-top:8px">
+          <label style="display:flex;gap:8px;align-items:center;margin:0 0 4px;font-size:12px;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="key-all" style="width:auto;margin:0" onchange="keyFormChanged()"> <span>Sobre todos los servicios</span></label>
+          <div id="key-services" style="max-height:130px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px"></div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="createApiKey()" style="margin-top:10px">Crear clave</button>
+        <div id="key-new" style="display:none;margin-top:10px">
+          <div class="setting-sub" style="color:var(--yellow)">Cópiala ahora: no se volverá a mostrar.</div>
+          <pre id="key-help" style="font-size:11px;color:var(--muted);background:var(--faint);border:1px solid var(--border);border-radius:8px;padding:10px;margin:6px 0;white-space:pre-wrap;word-break:break-all"></pre>
+          <button type="button" class="btn btn-sm" id="key-copy">Copiar clave</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
         <div class="settings-section-title">Backup automático</div>
         <div class="setting-row">
           <label for="cfg-auto-backup"><div class="setting-label">Intervalo de backup</div><div class="setting-sub">0 = desactivado. Máx. 10 backups guardados.</div></label>
@@ -1896,6 +1918,7 @@ async function openSettings(){
   document.getElementById('cfg-language').replaceChildren(...I18N.langs.map(l=>new Option(l.name,l.code,false,l.code===(serverCfg.language||'es'))));
   document.getElementById('cfg-alertChecks').value=serverCfg.alertAfterChecks||2;
   showApiToken();
+  loadApiKeys();
   document.getElementById('kuma-result').textContent='';
   const rep={enabled:false,day:1,hour:9,...serverCfg.report};
   document.getElementById('cfg-report-hour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
@@ -2417,6 +2440,58 @@ async function deleteApiToken(){
   const res=await apiFetch('/api/integration-token',{method:'DELETE',headers:authHeaders()});
   if(res.ok){delete serverCfg.apiToken;showApiToken();}
 }
+// ─── Claves de API ───
+function keyFormChanged(){
+  const maint=document.getElementById('key-maint').checked,all=document.getElementById('key-all').checked;
+  document.getElementById('key-scope').style.display=maint?'':'none';
+  document.getElementById('key-services').style.display=all?'none':'flex';
+}
+async function loadApiKeys(){
+  document.getElementById('key-new').style.display='none';
+  document.getElementById('key-help').textContent='';
+  document.getElementById('key-services').innerHTML=sites.map(s=>`<label style="display:flex;gap:6px;align-items:center;margin:0;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" value="${esc(s.id)}" style="width:auto;margin:0"> <span>${esc(s.name)}</span></label>`).join('');
+  keyFormChanged();
+  try{ renderApiKeys((await (await apiFetch('/api/keys')).json()).list||[]); }catch{}
+}
+function renderApiKeys(list){
+  const name=id=>sites.find(s=>s.id===id)?.name;
+  const when=ts=>new Date(ts).toLocaleString(I18N.locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  document.getElementById('key-list').innerHTML=list.map(k=>{
+    const can=[k.scopes.includes('maintenance')?_t('mantenimientos de {0}',k.all?_t('todos los servicios'):k.services.map(name).filter(Boolean).join(', ')||_t('lo que ella dé de alta')):'',
+      k.scopes.includes('create')?_t('altas ({0} hechas)',k.created):''].filter(Boolean).join(' · ');
+    return `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 0;border-bottom:1px solid var(--faint)">
+      <div style="min-width:0;overflow-wrap:anywhere"><div class="setting-label">${esc(k.name)} <span style="color:var(--muted)">…${esc(k.hint)}</span></div><div class="setting-sub">${esc(can)} · ${k.lastUsed?_t('usada {0}',when(k.lastUsed)):_t('sin usar')}</div></div>
+      <button type="button" class="btn-sm" data-key="${esc(k.id)}" data-name="${esc(k.name)}" onclick="deleteApiKey(this)">${_t('Quitar')}</button>
+    </div>`;
+  }).join('');
+}
+async function createApiKey(){
+  const scopes=[document.getElementById('key-maint').checked&&'maintenance',document.getElementById('key-create').checked&&'create'].filter(Boolean);
+  const maint=scopes.includes('maintenance');
+  const body={name:document.getElementById('key-name').value,scopes,
+    all:maint&&document.getElementById('key-all').checked,
+    services:maint?[...document.querySelectorAll('#key-services input:checked')].map(i=>i.value):[]};
+  const res=await apiFetch('/api/keys',{method:'POST',headers:authHeaders(),body:JSON.stringify(body)});
+  const d=await res.json().catch(()=>({}));
+  if(!res.ok)return showToast(d.error||_t('No se pudo crear'),'error',4000);
+  document.getElementById('key-name').value='';
+  await loadApiKeys();
+  const examples=[];
+  if(maint)examples.push(_t('# Antes de desplegar (acaba solo a los 15 minutos)'),
+    `curl -X POST ${location.origin}/api/v1/maintenance -H "Authorization: Bearer ${d.secret}" -H "Content-Type: application/json" -d '{"minutes":15${d.key.all?',"services":["'+_t('Nombre del servicio')+'"]':''}}'`,
+    _t('# Al terminar'),
+    `curl -X DELETE ${location.origin}/api/v1/maintenance -H "Authorization: Bearer ${d.secret}"`);
+  if(scopes.includes('create'))examples.push(_t('# Alta de una web; para una tarea, "type":"task"'),
+    `curl -X POST ${location.origin}/api/v1/services -H "Authorization: Bearer ${d.secret}" -H "Content-Type: application/json" -d '{"name":"${_t('Mi web')}","url":"https://example.com"}'`);
+  document.getElementById('key-help').textContent=examples.join('\n');
+  document.getElementById('key-copy').onclick=()=>copyText(d.secret,_t('Clave copiada'));
+  document.getElementById('key-new').style.display='';
+}
+async function deleteApiKey(btn){
+  if(!confirm(_t('¿Quitar la clave «{0}»? Lo que la use dejará de funcionar.',btn.dataset.name)))return;
+  const res=await apiFetch(`/api/keys/${btn.dataset.key}`,{method:'DELETE',headers:authHeaders()});
+  if(res.ok)loadApiKeys();
+}
 async function exportConfig(){
   try{
     const res=await apiFetch('/api/export');
@@ -2489,13 +2564,15 @@ async function loadNotices(){
 }
 function renderNoticeList(){
   const when=ts=>new Date(ts).toLocaleString(I18N.locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  document.getElementById('notice-list').innerHTML=_notices.map(a=>`
+  // Los de la API que ya acabaron: solo los últimos, para que no tapen lo demás
+  const past=new Set(_notices.filter(a=>a.api&&a.state==='ended').slice(0,3));
+  document.getElementById('notice-list').innerHTML=_notices.filter(a=>!a.api||a.state!=='ended'||past.has(a)).map(a=>`
     <div style="padding:8px 0;border-bottom:1px solid var(--faint)">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
-        <div style="min-width:0;overflow-wrap:anywhere"><div class="setting-label">${esc(a.title)}</div><div class="setting-sub">${NOTICE_STATE[a.state]} · ${when(a.start)}${a.end?' – '+when(a.end):''}${a.updates.length?' · '+_t('{0} novedades',a.updates.length):''}</div></div>
+        <div style="min-width:0;overflow-wrap:anywhere"><div class="setting-label">${esc(a.title)}</div><div class="setting-sub">${NOTICE_STATE[a.state]} · ${when(a.start)}${a.end?' – '+when(a.end):''}${a.updates.length?' · '+_t('{0} novedades',a.updates.length):''}${a.api?' · '+esc(_t('clave «{0}»',a.by))+(a.hidden?' · '+_t('no se publica'):''):''}</div></div>
         <div style="display:flex;gap:4px;flex-wrap:wrap">
-          <button type="button" class="btn-sm" onclick="editNotice('${a.id}')">${_t('Editar')}</button>
-          <button type="button" class="btn-sm" onclick="openNoticeUpdate('${a.id}')">${_t('Añadir novedad')}</button>
+          ${a.api?'':`<button type="button" class="btn-sm" onclick="editNotice('${a.id}')">${_t('Editar')}</button>
+          <button type="button" class="btn-sm" onclick="openNoticeUpdate('${a.id}')">${_t('Añadir novedad')}</button>`}
           ${a.state==='ended'?'':`<button type="button" class="btn-sm" onclick="endNotice('${a.id}')">${_t('Terminar')}</button>`}
           <button type="button" class="btn-sm" onclick="deleteNotice('${a.id}')">${_t('Borrar')}</button>
         </div>
@@ -3479,6 +3556,7 @@ function renderSiteRow(site){
   const maintTag=isMaint?`<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)"><i class="ti ti-tool"></i> ${_t('Mantenimiento')}</span>`:'';
   const protoWarn=s?.protocolWarning;
   const protoTag=protoWarn?`<span class="tag" style="border-color:rgba(245,166,35,.5);color:var(--warn)" title="${esc(protoWarn)}"><i class="ti ti-alert-triangle"></i> ${_t('Protocolo')}</span>`:'';
+  const apiTag=site.addedBy?`<span class="tag" title="${esc(_t('Dado de alta con la clave «{0}»',site.addedBy))}"><i class="ti ti-key"></i> API</span>`:'';
   const privateTag=isPrivate?`<span class="tag" style="border-color:rgba(122,125,158,.4);color:var(--muted)"><i class="ti ti-lock"></i> ${_t('Oculto')}</span>`:'';
   // Trend
   const trend=st?.trend||'stable';
@@ -3504,7 +3582,7 @@ function renderSiteRow(site){
       </div>
       <div class="url">${isHb?hbSummary(site,s):esc(site.url)}</div>
       <div class="row-meta">${rowMeta(site,s,upPct)}</div>
-      <div class="tags">${blockedTag}${muteTag}${pausedTag}${maintTag}${protoTag}${privateTag}${sslTag(ssl)}${domainTag}${siteTags}${tags}</div>
+      <div class="tags">${blockedTag}${muteTag}${pausedTag}${maintTag}${protoTag}${privateTag}${apiTag}${sslTag(ssl)}${domainTag}${siteTags}${tags}</div>
     </div>
     <div class="sparkline-wrap">
       ${sparkline(historyMap[site.id]||[])}

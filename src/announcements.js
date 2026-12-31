@@ -10,6 +10,9 @@ const KEEP = 400 * DAY;  // lo que sigue a mano; después, al histórico
 const SHOWN = 30 * DAY;  // lo que se enseña fuera
 const MAX = 200;
 const MAX_UPDATES = 30;
+// Los que abre un despliegue y no se publican: solo interesan unos días
+const AUTO_KEEP = 7 * DAY;
+const AUTO_MAX = 100;
 
 const text = (value, limit) => String(value ?? '').replace(/\r\n?/g, '\n')
   .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, limit);
@@ -57,10 +60,18 @@ const covers = (list, siteId, now = Date.now()) =>
   list.some(a => a.kind === 'maintenance' && state(a, now) === 'active' && a.services.includes(siteId));
 
 // Los que toca pasar al histórico: terminados hace mucho y los que sobren
-function expired(list, now = Date.now()) {
+function expired(all, now = Date.now()) {
+  const list = all.filter(a => !a.hidden);
   const old = list.filter(a => a.end && a.end < now - KEEP);
   const excess = list.length - old.length - MAX;
   return excess > 0 ? old.concat(list.filter(a => a.end && a.end < now && a.end >= now - KEEP).slice(0, excess)) : old;
+}
+
+// La lista sin los automáticos que ya no interesan
+function tidy(list, now = Date.now()) {
+  const ended = list.filter(a => a.hidden && a.end <= now).sort((a, b) => b.end - a.end);
+  const gone = new Set(ended.filter((a, i) => i >= AUTO_MAX || a.end < now - AUTO_KEEP));
+  return list.filter(a => !gone.has(a));
 }
 
 // Lo que se publica. names: servicios visibles (id → nombre). Un aviso sobre
@@ -68,7 +79,7 @@ function expired(list, now = Date.now()) {
 // de la etiqueta que se está mirando. from/to: el periodo de un informe
 function visible(list, names, { only = null, now = Date.now(), from = now - SHOWN, to = Infinity } = {}) {
   return list
-    .filter(a => (!a.end || a.end >= from) && a.start < to)
+    .filter(a => !a.hidden && (!a.end || a.end >= from) && a.start < to)
     .filter(a => !a.services.length || a.services.some(id => names.has(id) && (!only || only.has(id))))
     .sort((a, b) => b.start - a.start)
     .map(a => ({
@@ -78,4 +89,4 @@ function visible(list, names, { only = null, now = Date.now(), from = now - SHOW
     }));
 }
 
-module.exports = { KINDS, clean, state, addUpdate, covers, expired, visible };
+module.exports = { KINDS, clean, state, addUpdate, covers, expired, tidy, visible };

@@ -147,6 +147,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── incidents.json       # Incidencias y sus notas
 ├── announcements.json   # Avisos y mantenimientos publicados a mano
 ├── clients.json         # Páginas por cliente (con la clave de sus enlaces)
+├── apikeys.json         # Claves de API (solo su huella)
 ├── historico-AAAA.smz   # Histórico de más de un año, comprimido y cifrado
 ├── .archivekey          # Clave del histórico (generada automáticamente)
 ├── alerts.json          # Avisos enviados y pendientes
@@ -319,6 +320,31 @@ Con un token creado en **Ajustes → Datos** (solo lectura, por la cabecera `Aut
 
 El propio apartado da los fragmentos de configuración listos para copiar.
 
+### Claves de API: desplegar sin falsas caídas y dar de alta solo
+
+En **Ajustes → Datos → Claves de API** se crea una clave por cada herramienta, solo con lo que necesite: abrir mantenimientos (de los servicios que marques, o de todos) y dar de alta servicios. La clave se ve una vez; se envía por la cabecera `Authorization: Bearer smk_…`, y se quita desde el mismo sitio.
+
+```bash
+# Antes de desplegar: el fallo cuenta como parada y no se avisa. Acaba solo a los 15 minutos
+curl -X POST https://status.example.com/api/v1/maintenance -H "Authorization: Bearer $CLAVE" \
+  -H "Content-Type: application/json" -d '{"minutes":15}'
+
+# Al terminar
+curl -X DELETE https://status.example.com/api/v1/maintenance -H "Authorization: Bearer $CLAVE"
+```
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/services` | Los servicios al alcance de la clave: `id`, `name`, `kind`, `state` |
+| POST | `/api/v1/maintenance` | `{"services":["nombre o id"],"minutes":15,"reason":"…","announce":true}`. Repetirlo alarga el mismo |
+| DELETE | `/api/v1/maintenance[/:id]` | Termina los que abrió esa clave, o uno |
+| POST | `/api/v1/services` | `{"name":"…","url":"…"}`, o `{"name":"…","type":"task","interval":86400,"grace":3600}` |
+
+- `services` se puede omitir si la clave tiene sus servicios marcados (vale para todos ellos); con «todos los servicios» hay que decir cuáles. `minutes` va de 1 a 1440 y `announce` lo publica además en la página de estado.
+- El alta devuelve el `id` y, en las tareas, la `pingUrl`. Repetirla devuelve el que ya existe, sin duplicarlo ni cambiarlo (la web se reconoce por su dirección y la tarea por su nombre).
+- Lo que se da de alta nace **oculto** y sin etiquetas: desde el panel se decide si se enseña y a qué cliente. La clave puede abrir mantenimientos sobre lo que ella misma dio de alta.
+- Quien tenga una clave con altas puede hacer que StatusMon compruebe cualquier dirección que alcance, también de la red local, y ver si responde. Dásela solo a lo que sea tuyo.
+
 ### Cosmos Cloud
 
 En **Ajustes → Datos → Cosmos**, con la dirección de tu Cosmos y una clave de API **de solo lectura**:
@@ -384,6 +410,9 @@ El token se obtiene con `POST /api/auth/login`.
 | POST | `/api/clients/:id/key` | * | Enlace nuevo (anula el anterior) |
 | GET | `/api/client/:nombre` | clave | Estado de sus servicios: `?k=<clave>` |
 | GET | `/api/client/:nombre/report` | clave | Su informe: `?k=<clave>&month=2027-01` |
+| GET/POST | `/api/keys` | * | Claves de API: `{"name":"…","scopes":["maintenance","create"],"services":["id"],"all":false}` |
+| DELETE | `/api/keys/:id` | * | Quitar una clave |
+| GET/POST/DELETE | `/api/v1/…` | clave | Mantenimientos y altas desde fuera (ver [Integraciones](#integraciones)) |
 | GET | `/metrics` | token | Métricas para Prometheus |
 | GET | `/api/integration/status` | token | Resumen para Home Assistant |
 | GET | `/api/network/map` | — | Nodos visibles de la red |
@@ -484,6 +513,7 @@ statusmon/
 │   ├── announcements.js   # Avisos a mano y mantenimientos anunciados
 │   ├── monthly.js         # Informe mensual
 │   ├── clients.js         # Páginas por cliente
+│   ├── apikeys.js         # Claves de API
 │   ├── archive.js         # Histórico a largo plazo
 │   ├── confirm.js         # Confirmar caídas con otros nodos
 │   ├── security.js        # Verificación en dos pasos (TOTP)

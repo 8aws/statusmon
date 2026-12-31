@@ -208,7 +208,7 @@ app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 
 // Auth middleware for all /api/* except public endpoints
 app.use('/api', (req, res, next) => {
-  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/', '/api/integration/', '/api/visitor/', '/api/client/'];
+  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/', '/api/integration/', '/api/visitor/', '/api/client/', '/api/v1/'];
   const isFavicon = /^\/sites\/[^/]+\/favicon$/.test(req.path);
   if (PUBLIC.some(p => req.path.startsWith(p.replace('/api',''))) || isFavicon) return next();
   return requireAuth(req, res, next);
@@ -635,6 +635,7 @@ function loadSites() {
   }
 }
 function saveSites(s) { atomicWriteFileSync(SITES_FILE, JSON.stringify(s, null, 2)); }
+const apiKeys = require('./apikeys')(path.join(DATA_DIR, 'apikeys.json'), fs, atomicWriteFileSync);
 
 // Normaliza la URL introducida por el usuario antes de guardarla, para que un
 // hostname suelto (p.ej. "www.uverse.es") no quede como URL inválida y pueda
@@ -2501,24 +2502,34 @@ app.post('/api/test-check', async (req, res) => {
 
 // Sites
 app.get('/api/sites', (req, res) => res.json(loadSitesReady()));
-app.post('/api/sites', (req, res) => {
-  const data = loadSites();
-  const { name, timeout, tags, webhook } = req.body;
-  const isHb = hb.isHeartbeat(req.body);
-  const url = normalizeUrl(req.body.url || (isHb ? hb.defaultUrl(name) : ''));
-  if (!name || !url) return res.status(400).json({ error: 'Nombre y URL válida obligatorios' });
-  const id = String(Date.now());
+// El servicio tal como se guarda, o null si faltan datos. Lo usan el panel y la API
+function newSite(body, taken) {
+  const { name, timeout, tags, webhook } = body;
+  const isHb = hb.isHeartbeat(body);
+  const url = normalizeUrl(body.url || (isHb ? hb.defaultUrl(name) : ''));
+  if (!name || !url) return null;
+  let n = Date.now();
+  while (taken.some(s => s.id === String(n))) n++; // dos altas en el mismo milisegundo
   // Una tarea nace oculta: su nombre revela qué copias o procesos hay
-  const isPublic = isHb ? req.body.public === true : req.body.public !== false;
-  const site = { id, name, url, timeout: timeout || loadConfig().defaultTimeout || 10000, tags: tags || [], paused: false, public: isPublic, webhook: webhook || null };
-  if (req.body.type) site.type = String(req.body.type);
-  const interval = parseInt(req.body.checkInterval, 10);
+  const isPublic = isHb ? body.public === true : body.public !== false;
+  const site = { id: String(n), name, url, timeout: timeout || loadConfig().defaultTimeout || 10000, tags: tags || [], paused: false, public: isPublic, webhook: webhook || null };
+  if (body.type) site.type = String(body.type);
+  const interval = parseInt(body.checkInterval, 10);
   if (interval > 0) site.checkInterval = interval;
-  if (isHb) hb.normalizeSite(Object.assign(site, { graceSeconds: req.body.graceSeconds }));
+  if (isHb) hb.normalizeSite(Object.assign(site, { graceSeconds: body.graceSeconds }));
+  return site;
+}
+function addSite(data, site) {
   data.sites.push(site);
   saveSites(data);
-  if (isHb) setHeartbeatStatus(site, hb.evaluate(site), Date.now());
-  res.json({ ok: true, id, ...(isHb ? { pingToken: site.pingToken } : {}) });
+  if (hb.isHeartbeat(site)) setHeartbeatStatus(site, hb.evaluate(site), Date.now());
+}
+app.post('/api/sites', (req, res) => {
+  const data = loadSites();
+  const site = newSite(req.body, data.sites);
+  if (!site) return res.status(400).json({ error: 'Nombre y URL válida obligatorios' });
+  addSite(data, site);
+  res.json({ ok: true, id: site.id, ...(hb.isHeartbeat(site) ? { pingToken: site.pingToken } : {}) });
 });
 // ─── Sites reorder ────────────────────────────────────────────────
 app.put('/api/sites/reorder', (req, res) => {
@@ -2588,6 +2599,7 @@ app.delete('/api/sites/:id', (req, res) => {
   saveIncidents();
   saveAlertState();
   hb.remove(req.params.id);
+  apiKeys.forget(req.params.id);
   saveHistory(history);
   res.json({ ok: true });
 });
@@ -3390,6 +3402,136 @@ function integrationRows() {
 }
 app.get('/api/integration/status', withToken((req, res) => res.json(integrations.summary(integrationRows(), APP_VERSION))));
 app.get('/metrics', withToken((req, res) => res.type('text/plain; version=0.0.4; charset=utf-8').send(integrations.prometheus(integrationRows(), APP_VERSION))));
+
+// ─── Claves de API: mantenimientos y altas desde fuera ────────────
+app.get('/api/keys', (req, res) => res.json({ list: apiKeys.list() }));
+app.post('/api/keys', (req, res) => {
+  const out = apiKeys.add(req.body, loadSites().sites.map(s => s.id));
+  if (out.error) return res.status(400).json({ error: out.error });
+  res.json({ ok: true, ...out });
+});
+app.delete('/api/keys/:id', (req, res) => {
+  if (!apiKeys.remove(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  res.json({ ok: true });
+});
+
+// Solo por la cabecera, como el token de lectura. scope: el permiso que hace falta
+function withKey(scope, handler) {
+  return (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (configUnreadable) return res.status(503).json({ error: CONFIG_ERROR });
+    let key;
+    try { key = apiKeys.find(bearerOf(req)); }
+    catch (e) { return res.status(503).json({ error: e.message }); }
+    if (!key) return res.status(401).json({ error: 'Clave no válida' });
+    if (scope && !key.scopes.includes(scope)) return res.status(403).json({ error: 'Esta clave no tiene ese permiso' });
+    // Datos que no llegan como JSON se perderían sin avisar
+    if (Number(req.headers['content-length']) > 0 && !req.is('application/json')) return res.status(400).json({ error: 'Envía los datos como JSON (Content-Type: application/json)' });
+    handler(req, res, key);
+  };
+}
+const reachable = key => loadSites().sites.filter(s => apiKeys.reaches(key, s.id));
+function refreshMaintenance(ids) {
+  loadSites().sites.filter(s => ids.includes(s.id) && status[s.id])
+    .forEach(s => { status[s.id].maintenance = !!s.maintenance || inMaintenanceWindow(s); });
+}
+
+app.get('/api/v1/services', withKey(null, (req, res, key) => {
+  const rows = integrationRows().filter(r => apiKeys.reaches(key, r.id));
+  res.json({ services: rows.map(({ id, name, kind, state }) => ({ id, name, kind, state })) });
+}));
+
+// Antes de desplegar: el fallo cuenta como parada y no se avisa. Acaba solo
+app.post('/api/v1/maintenance', withKey('maintenance', (req, res, key) => {
+  const body = req.body || {};
+  const minutes = body.minutes === undefined ? 15 : Number(body.minutes);
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) return res.status(400).json({ error: 'Los minutos van de 1 a 1440' });
+  const mine = reachable(key);
+  const wanted = [body.services ?? body.service ?? []].flat().map(String);
+  if (!wanted.length && key.all) return res.status(400).json({ error: 'Di qué servicios, por su nombre o su id' });
+  const targets = [];
+  for (const ref of wanted) {
+    const byId = mine.filter(s => s.id === ref);
+    const found = byId.length ? byId : mine.filter(s => s.name.toLowerCase() === ref.trim().toLowerCase());
+    if (!found.length) return res.status(404).json({ error: `No hay ningún servicio «${ref.slice(0, 80)}» al alcance de esta clave` });
+    if (found.length > 1) return res.status(400).json({ error: 'Hay varios servicios con ese nombre: usa su id' });
+    targets.push(found[0]);
+  }
+  const chosen = wanted.length ? [...new Set(targets)] : mine;
+  if (!chosen.length) return res.status(400).json({ error: 'Esta clave no tiene ningún servicio sobre el que actuar' });
+  const now = Date.now();
+  const ids = chosen.map(s => s.id);
+  const end = now + Math.round(minutes * 60000);
+  const same = a => a.api === key.id && announcements.state(a, now) === 'active'
+    && a.services.length === ids.length && ids.every(id => a.services.includes(id));
+  const title = hb.cleanMessage(body.reason)?.slice(0, 120) || tn('Mantenimiento: {0}', chosen.map(s => s.name).join(', ').slice(0, 90));
+  let item = notices.find(same);
+  // Repetir la petición alarga el mismo, no abre otro
+  if (item) item.end = end;
+  else {
+    item = { id: crypto.randomBytes(6).toString('hex'), kind: 'maintenance', title, text: '', services: ids, start: now, end, clients: false, createdAt: now, updates: [], api: key.id };
+    notices = announcements.tidy(notices, now).concat(item);
+  }
+  item.by = key.name;
+  item.hidden = body.announce !== true;
+  saveNotices();
+  refreshMaintenance(ids);
+  res.json({ ok: true, id: item.id, end, services: chosen.map(({ id, name }) => ({ id, name })) });
+}));
+
+// Terminar antes de la hora: uno, o todos los que abrió esta clave
+function endMaintenance(req, res, key) {
+  const now = Date.now();
+  const own = notices.filter(a => a.api === key.id && (!req.params.id || a.id === req.params.id));
+  if (req.params.id && !own.length) return res.status(404).json({ error: 'Ese mantenimiento no existe o no es de esta clave' });
+  const open = own.filter(a => announcements.state(a, now) !== 'ended');
+  open.forEach(a => announcements.addUpdate(a, '', true, now));
+  if (open.length) saveNotices();
+  refreshMaintenance(open.flatMap(a => a.services));
+  res.json({ ok: true, ended: open.length });
+}
+app.delete('/api/v1/maintenance', withKey('maintenance', endMaintenance));
+app.delete('/api/v1/maintenance/:id', withKey('maintenance', endMaintenance));
+
+// Alta de un servicio. Repetirla devuelve el que ya hay, sin duplicarlo
+const sameUrl = url => String(url).replace(/\/+$/, '').toLowerCase();
+app.post('/api/v1/services', withKey('create', (req, res, key) => {
+  const body = req.body || {};
+  const isTask = body.type === 'task' || body.type === 'heartbeat';
+  const name = hb.cleanMessage(body.name)?.slice(0, 80);
+  if (!name) return res.status(400).json({ error: 'Falta el nombre' });
+  const raw = typeof body.url === 'string' ? body.url.trim() : '';
+  if (!isTask && (!raw || raw.length > 500 || /[\s"'<>`\\]/.test(raw) || /^heartbeat:/i.test(raw) || !normalizeUrl(raw))) {
+    return res.status(400).json({ error: 'Dirección no válida' });
+  }
+  const data = loadSites();
+  const existing = data.sites.find(s => isTask
+    ? hb.isHeartbeat(s) && s.name.toLowerCase() === name.toLowerCase()
+    : !hb.isHeartbeat(s) && sameUrl(s.url) === sameUrl(normalizeUrl(raw)));
+  // La URL de ping lleva un secreto: solo la de sus propias tareas
+  const answer = (site, created) => {
+    const ping = hb.isHeartbeat(site) && (key.created.includes(site.id) || key.services.includes(site.id));
+    const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : req.protocol;
+    const base = publicBase(loadConfig().publicUrl) || `${proto}://${req.get('host')}`;
+    res.status(created ? 201 : 200).json({ ok: true, id: site.id, name: site.name, created, ...(ping ? { pingUrl: `${base}/api/heartbeat/${site.pingToken}/ping` } : {}) });
+  };
+  if (existing) {
+    if (!apiKeys.reaches(key, existing.id)) return res.status(409).json({ error: 'Ya existe un servicio igual y esta clave no puede usarlo' });
+    return answer(existing, false);
+  }
+  if (apiKeys.full(key)) return res.status(429).json({ error: 'Esta clave ya ha dado de alta todos los servicios que puede' });
+  const seconds = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : undefined);
+  const interval = seconds(body.interval);
+  // Nace oculto y sin etiquetas: lo que se enseña, y a qué cliente, se decide en el panel
+  const site = newSite(isTask
+    ? { name, type: 'heartbeat', public: false, checkInterval: interval, graceSeconds: seconds(body.grace) }
+    : { name, url: raw, public: false, checkInterval: interval && Math.min(86400, Math.max(30, interval)) }, data.sites);
+  site.addedBy = key.name;
+  addSite(data, site);
+  apiKeys.remember(key, site.id);
+  console.log(`[api] «${key.name}» ha dado de alta «${site.name}»`);
+  answer(site, true);
+}));
 
 // ─── Modo pantalla ────────────────────────────────────────────────
 // Para una tablet o una tele: con sesión o con el token del enlace se ve todo;
