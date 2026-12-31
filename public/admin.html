@@ -1333,16 +1333,6 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       </div>
 
       <div class="settings-section">
-        <div class="settings-section-title">Alerta de nodo offline</div>
-        <div class="setting-row">
-          <div><div class="setting-label">Webhook de emergencia</div><div class="setting-sub"><i class="ti ti-alert-triangle"></i> Todavía no funciona: se guarda aquí, pero no se envía a otros nodos. Previsto para la v6</div></div>
-        </div>
-        <div class="field" style="margin-top:4px">
-          <input class="setting-input full" type="text" id="cfg-net-webhook" placeholder="https://ntfy.sh/mi-canal-secreto">
-        </div>
-      </div>
-
-      <div class="settings-section">
         <div class="settings-section-title">Estado de la red</div>
         <div id="net-status">Cargando…</div>
       </div>
@@ -2015,7 +2005,6 @@ async function openSettings(){
   document.getElementById('cfg-net-enabled').checked=net.enabled||false;
   document.getElementById('cfg-net-url').value=net.nodeUrl||'';
   document.getElementById('cfg-net-bootstrap').checked=net.isBootstrap||false;
-  document.getElementById('cfg-net-webhook').value=net.emergencyWebhook||'';
   document.getElementById('cfg-net-confirm').checked=net.confirmDown===true;
   document.getElementById('cfg-net-confirm-min').value=net.confirmMinutes||15;
   document.getElementById('cfg-net-extra').value=(net.extraBootstraps||[]).join(', ');
@@ -2364,7 +2353,7 @@ async function saveSettings(){
     publicUrl:document.getElementById('cfg-public-url').value.trim(),
     alertReminderHours:parseInt(document.getElementById('cfg-reminder').value)||0,
     smtp:buildMailCfg(),
-    network:{...serverCfg.network,enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),confirmDown:document.getElementById('cfg-net-confirm').checked,confirmMinutes:parseInt(document.getElementById('cfg-net-confirm-min').value)||15,continent:document.getElementById('cfg-net-continent').value,extraBootstraps:document.getElementById('cfg-net-extra').value.split(',').map(u=>u.trim()).filter(Boolean)},
+    network:{...serverCfg.network,enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,confirmDown:document.getElementById('cfg-net-confirm').checked,confirmMinutes:parseInt(document.getElementById('cfg-net-confirm-min').value)||15,continent:document.getElementById('cfg-net-continent').value,extraBootstraps:document.getElementById('cfg-net-extra').value.split(',').map(u=>u.trim()).filter(Boolean)},
     statusPage:{
       bg:spColor('bg'),
       text:spColor('text'),

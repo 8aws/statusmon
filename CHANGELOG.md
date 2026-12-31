@@ -37,6 +37,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Cosmos Cloud**: sus rutas se añaden como servicios, y avisa si un contenedor se para o deja de estar sano. Con una clave de API de solo lectura.
 - **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
 
+### Removed
+- El **webhook de emergencia** de Ajustes → Red: nunca llegó a enviarse a otros nodos, y hacerlo les habría dado la dirección con su clave. Si tenías una guardada, se descarta. Para que te avisen si StatusVerse se apaga está el vigilante externo (Ajustes → Notificaciones).
+
 ### Security
 - El contenedor corre sin privilegios.
 - Cabeceras de seguridad (política de contenido, anti-incrustado del panel, `nosniff`, referente) y sin `X-Powered-By`.

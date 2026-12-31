@@ -491,7 +491,6 @@ const DEFAULT_CONFIG = {
     enabled: false,          // opt-in
     nodeUrl: '',             // public URL of this node (e.g. https://status.tudominio.com)
     isBootstrap: false,      // serve as bootstrap server
-    emergencyWebhook: '',    // ntfy/discord/etc URL for offline alerts (stored encrypted)
     confirmDown: false,      // preguntar a otros nodos antes de avisar de una caída
     confirmMinutes: 15,      // si ellos sí llegan, avisar igualmente pasado esto
     extraBootstraps: [],     // additional bootstrap servers
@@ -581,6 +580,7 @@ function loadConfig() {
   configUnreadable = !source;
   if (!source) return { ...DEFAULT_CONFIG };
   const raw = { ...DEFAULT_CONFIG, ...source };
+  delete raw.network?.emergencyWebhook; // retirado en la 6.0: nunca se usó y podía llevar una clave
   // Decrypt password in memory — never expose encrypted blob outside server
   if (raw.smtp && raw.smtp.pass && raw.smtp.pass !== '') {
     try { raw.smtp.pass = decrypt(raw.smtp.pass); } catch {}
