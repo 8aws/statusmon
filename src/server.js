@@ -108,6 +108,7 @@ const INCIDENTS_FILE = path.join(DATA_DIR, 'incidents.json');
 const announcements = require('./announcements');
 const monthly = require('./monthly');
 const clientPages = require('./clients');
+const confirmation = require('./confirm');
 const NOTICES_FILE = path.join(DATA_DIR, 'announcements.json');
 let notices = [];
 try { notices = JSON.parse(fs.readFileSync(NOTICES_FILE, 'utf8')).filter(a => a && typeof a.id === 'string' && Array.isArray(a.services)); } catch {}
@@ -486,6 +487,8 @@ const DEFAULT_CONFIG = {
     nodeUrl: '',             // public URL of this node (e.g. https://status.tudominio.com)
     isBootstrap: false,      // serve as bootstrap server
     emergencyWebhook: '',    // ntfy/discord/etc URL for offline alerts (stored encrypted)
+    confirmDown: false,      // preguntar a otros nodos antes de avisar de una caída
+    confirmMinutes: 15,      // si ellos sí llegan, avisar igualmente pasado esto
     extraBootstraps: [],     // additional bootstrap servers
     maintenanceMode: false,  // announce to peers that we're in maintenance
   },
@@ -1416,6 +1419,24 @@ function saveIncidents() {
   try { atomicWriteFileSync(INCIDENTS_FILE, JSON.stringify(incidents)); }
   catch (e) { console.warn('[incidencias] no se pudieron guardar:', e.message); }
 }
+// ¿Se preguntará a la red antes de avisar de este fallo?
+const confirms = (site, result, cfg) => confirmation.settings(cfg).on && !isMuted(site) && confirmation.eligible(site, result);
+
+// A quien se haya suscrito, si se ha pedido que también se entere de las caídas.
+// Recuerda en la incidencia que se contó, para contar también que acabó
+function tellOutage(site, down, item) {
+  const cfg = loadConfig();
+  if (!cfg.statusPage?.subscribeOutages || cfg.statusPage.showIncidents === false || site.public === false) return;
+  item.told = down;
+  saveIncidents();
+  tellVisitors(tn(down ? '🔴 {0}: caído' : '🟢 {0}: recuperado', site.name), tn(down ? '{0} dejó de responder.' : '{0} vuelve a responder.', site.name), `outage-${site.id}`);
+}
+// La que aún no se ha contado porque se esperaba a la red
+function tellPendingOutage(site) {
+  const open = incidents.find(i => i.id === site.id && i.end === null);
+  if (open && !open.told) tellOutage(site, true, open);
+}
+
 // Silenciado o dependiente también cuenta: el historial dice lo que pasó
 function trackIncident(site, result) {
   const cfg = loadConfig();
@@ -1423,11 +1444,10 @@ function trackIncident(site, result) {
   const after = hb.isHeartbeat(site) ? 1 : (cfg.alertAfterChecks || 2);
   if (!incidentLog.track(incidents, { id: site.id, up: result.up, quiet, after })) return;
   saveIncidents();
-  // A quien se haya suscrito, si se ha pedido que también se entere de las caídas
-  if (cfg.statusPage?.subscribeOutages && cfg.statusPage.showIncidents !== false && site.public !== false) {
-    const open = incidents.some(i => i.id === site.id && i.end === null);
-    tellVisitors(tn(open ? '🔴 {0}: caído' : '🟢 {0}: recuperado', site.name), tn(open ? '{0} dejó de responder.' : '{0} vuelve a responder.', site.name), `outage-${site.id}`);
-  }
+  const item = incidents.filter(i => i.id === site.id).pop();
+  if (!item) return;
+  if (item.end !== null) { if (item.told) tellOutage(site, false, item); }
+  else if (!confirms(site, result, cfg)) tellOutage(site, true, item);
 }
 
 // Aviso push a los visitantes suscritos, si la suscripción está abierta
@@ -1453,6 +1473,18 @@ app.put('/api/incidents/:id/:start', (req, res) => {
   saveIncidents();
   res.json(item);
 });
+
+// Antes del aviso de caída: { hold: true } para esperar, o lo que añadirle
+async function confirmBeforeAlert(site, result, cfg, a) {
+  if (!confirms(site, result, cfg)) return { hold: false };
+  const seen = a.consecutive;
+  const check = await confirmation.decide({ state: a, url: site.url, minutes: confirmation.settings(cfg).minutes, verify: netVerify.verifyWithNetwork });
+  // Mientras se preguntaba, otra comprobación pudo avisar o verlo recuperado
+  if (a.notified || a.consecutive < seen) return { hold: true };
+  if (check.kind === 'confirmed') check.note = tn('Confirmado desde la red ({0} de {1} nodos)', check.down, check.total);
+  if (check.kind === 'seen_up') check.note = tn('Otros nodos sí llegan: puede ser cosa de esta conexión');
+  return check;
+}
 
 async function handleAlerts(site, result) {
   trackIncident(site, result);
@@ -1494,14 +1526,20 @@ async function handleAlerts(site, result) {
       // Cae porque cae aquello de lo que depende: ya se avisa de eso. Si al
       // volver sigue mal, se cuenta de nuevo.
       a.consecutive = 0;
+      tellPendingOutage(site);
     } else if (a.consecutive >= alertAfter && !a.notified) {
-      a.notified = true; a.wasDown = true; a.lastNotified = Date.now();
-      if (isHb) hb.setNotified(site.id, true);
-      const note = containerNote(site);
-      notify(site, note ? { ...result, error: null, detail: `${alertText(result)} · ${note}` } : result, 'down',
-        { title: tn('🔴 {0} caído', site.name), body: [tnm(result.error) || `HTTP ${result.statusCode}`, note].filter(Boolean).join(' · ') });
+      const check = await confirmBeforeAlert(site, result, cfg, a);
+      if (!check.hold) {
+        a.notified = true; a.wasDown = true; a.lastNotified = Date.now();
+        if (isHb) hb.setNotified(site.id, true);
+        const note = [containerNote(site), check.note].filter(Boolean).join(' · ');
+        notify(site, note ? { ...result, error: null, detail: `${alertText(result)} · ${note}` } : result, 'down',
+          { title: tn('🔴 {0} caído', site.name), body: [tnm(result.error) || `HTTP ${result.statusCode}`, note].filter(Boolean).join(' · ') });
+        tellPendingOutage(site);
+      }
     }
   } else {
+    a.held = false;
     const recovered = a.wasDown && a.notified;
     a.consecutive = 0; a.notified = false; a.wasDown = false; a.downSince = 0; a.lastNotified = 0;
     if (isHb) hb.setNotified(site.id, false);
@@ -2140,16 +2178,6 @@ async function runSiteCheck(site) {
       diagRunning.add(site.id);
       runDiagnostic(current.url).then(d => { diagCache[site.id] = d; }).catch(() => {}).finally(() => diagRunning.delete(site.id));
     }
-  }
-  // Network cross-verification on down
-  // (con petición a medida no: los demás nodos harían una distinta)
-  if (!result.up && !current.request && loadConfig().network?.enabled) {
-    netVerify.verifyWithNetwork(current.url).then(v => {
-      if (v.consensus) {
-        if (!diagCache[site.id]) diagCache[site.id] = {};
-        diagCache[site.id].networkVerification = v;
-      }
-    }).catch(() => {});
   }
   // History saved lazily via markHistoryDirty — only when changed
 }

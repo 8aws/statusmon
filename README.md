@@ -244,6 +244,11 @@ docker run --rm -v statusmon_data:/data -v $(pwd):/backup alpine \
 
 En **Ajustes → Notificaciones** se elige el canal general; cada servicio puede tener el suyo en **Editar → Avanzado**.
 
+**Confirmar antes de avisar** (Ajustes → Red, desactivado de serie): cuando un servicio va a darse por caído, StatusMon pregunta a otros nodos. Si ellos sí llegan, el aviso espera: puede ser cosa de tu conexión. Si sigue fallando desde aquí pasados 15 minutos (configurable), avisa igualmente; y si la red no contesta, avisa como siempre.
+
+- Solo se pregunta por fallos de conexión y errores 5xx, que es lo que otro nodo puede comprobar.
+- Los nodos son de otras personas y reciben la dirección del servicio. Nunca la de los ocultos en la página pública, ni las privadas, ni las que lleven usuario, contraseña o parámetros.
+
 Con **ntfy**, escribe la URL de tu canal (`https://ntfy.sh/mi-canal` o la de tu servidor). El título y las etiquetas se ponen solos. La prioridad elegida, de 1 a 5, es la de las caídas: los avisos menos graves nunca la superan.
 
 ### Avisos en la página pública

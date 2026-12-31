@@ -1452,5 +1452,12 @@
  "Para ver el informe hay que entrar.": "Sign in to see the report.",
  "Todos los servicios": "All services",
  "Caído": "Down",
- "día con fallos": "day with failures"
+ "día con fallos": "day with failures",
+ "Confirmado desde la red ({0} de {1} nodos)": "Confirmed from the network ({0} of {1} nodes)",
+ "Otros nodos sí llegan: puede ser cosa de esta conexión": "Other nodes can reach it: it may be this connection",
+ "Antes de avisar de una caída": "Before alerting about an outage",
+ "Confirmarla con otros nodos": "Confirm it with other nodes",
+ "Si ellos sí llegan, el aviso espera. Se les envía la dirección del servicio; no la de los ocultos ni la que lleve usuario o parámetros": "If they can reach it, the alert waits. They receive the service address; never for hidden services or addresses with a user or parameters",
+ "Avisar igualmente tras": "Alert anyway after",
+ "Si desde aquí sigue fallando": "If it keeps failing from here"
 }

@@ -1281,6 +1281,18 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       </div>
 
       <div class="settings-section">
+        <div class="settings-section-title">Antes de avisar de una caída</div>
+        <div class="setting-row">
+          <div><div class="setting-label">Confirmarla con otros nodos</div><div class="setting-sub">Si ellos sí llegan, el aviso espera. Se les envía la dirección del servicio; no la de los ocultos ni la que lleve usuario o parámetros</div></div>
+          <label class="toggle"><input type="checkbox" id="cfg-net-confirm"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <label for="cfg-net-confirm-min"><div class="setting-label">Avisar igualmente tras</div><div class="setting-sub">Si desde aquí sigue fallando</div></label>
+          <div style="display:flex;align-items:center;gap:6px"><input class="setting-input" type="number" id="cfg-net-confirm-min" min="1" max="1440"><span class="setting-unit">min</span></div>
+        </div>
+      </div>
+
+      <div class="settings-section">
         <div class="settings-section-title">Alerta de nodo offline</div>
         <div class="setting-row">
           <div><div class="setting-label">Webhook de emergencia</div><div class="setting-sub"><i class="ti ti-alert-triangle"></i> Todavía no funciona: se guarda aquí, pero no se envía a otros nodos. Previsto para la v6</div></div>
@@ -1918,6 +1930,8 @@ async function openSettings(){
   document.getElementById('cfg-net-url').value=net.nodeUrl||'';
   document.getElementById('cfg-net-bootstrap').checked=net.isBootstrap||false;
   document.getElementById('cfg-net-webhook').value=net.emergencyWebhook||'';
+  document.getElementById('cfg-net-confirm').checked=net.confirmDown===true;
+  document.getElementById('cfg-net-confirm-min').value=net.confirmMinutes||15;
   document.getElementById('cfg-net-extra').value=(net.extraBootstraps||[]).join(', ');
   document.getElementById('cfg-net-continent').value=net.continent||'EU';
   // Sugerir la dirección actual, sin guardarla: puede ser una IP interna
@@ -2264,7 +2278,7 @@ async function saveSettings(){
     publicUrl:document.getElementById('cfg-public-url').value.trim(),
     alertReminderHours:parseInt(document.getElementById('cfg-reminder').value)||0,
     smtp:buildMailCfg(),
-    network:{...serverCfg.network,enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),continent:document.getElementById('cfg-net-continent').value,extraBootstraps:document.getElementById('cfg-net-extra').value.split(',').map(u=>u.trim()).filter(Boolean)},
+    network:{...serverCfg.network,enabled:document.getElementById('cfg-net-enabled').checked,nodeUrl:document.getElementById('cfg-net-url').value.trim(),isBootstrap:document.getElementById('cfg-net-bootstrap').checked,emergencyWebhook:document.getElementById('cfg-net-webhook').value.trim(),confirmDown:document.getElementById('cfg-net-confirm').checked,confirmMinutes:parseInt(document.getElementById('cfg-net-confirm-min').value)||15,continent:document.getElementById('cfg-net-continent').value,extraBootstraps:document.getElementById('cfg-net-extra').value.split(',').map(u=>u.trim()).filter(Boolean)},
     statusPage:{
       bg:spColor('bg'),
       text:spColor('text'),

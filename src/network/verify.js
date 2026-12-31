@@ -7,6 +7,7 @@
 const { getVotingPeers, peerRequest, recordPeerSuccess, recordPeerFailure } = require('./peers');
 const { getNodeId } = require('./crypto');
 const { isPrivateHost, publicLookup } = require('./address');
+const { shareable } = require('../confirm');
 const https = require('https');
 const http = require('http');
 
@@ -25,7 +26,8 @@ function isSafeVerifyUrl(urlStr) {
 
 // ─── Ask peers to verify a URL ────────────────────────────────────
 async function verifyWithNetwork(url) {
-  if (!isSafeVerifyUrl(url)) return { consensus: null, reason: 'private_url', peers: [], votes: {} };
+  // Sin usuario, contraseña ni parámetros: los nodos son de otras personas
+  if (!shareable(url)) return { consensus: null, reason: 'private_url', peers: [], votes: {} };
   const peers = getVotingPeers();
   if (peers.length < MIN_PEERS_FOR_CONSENSUS) {
     return { consensus: null, reason: 'insufficient_peers', peers: [], votes: {} };
@@ -36,7 +38,7 @@ async function verifyWithNetwork(url) {
     .sort(() => Math.random() - 0.5)
     .slice(0, MAX_PEERS_TO_ASK);
 
-  const votes = [];
+  const votes = [], failed = [];
   await Promise.allSettled(sample.map(async peer => {
     try {
       const res = await peerRequest(peer.url, `api/peer/verify?url=${encodeURIComponent(url)}`);
@@ -44,8 +46,10 @@ async function verifyWithNetwork(url) {
         votes.push({ nodeId: peer.nodeId, reachable: res.body.reachable, latency: res.body.latencyMs, reputation: peer.reputation });
         recordPeerSuccess(peer.nodeId);
       }
-    } catch { recordPeerFailure(peer.nodeId); }
+    } catch { failed.push(peer.nodeId); }
   }));
+  // Si no contesta ninguno, lo más probable es que el problema sea nuestro
+  if (votes.length) failed.forEach(recordPeerFailure);
 
   if (votes.length < MIN_PEERS_FOR_CONSENSUS) {
     return { consensus: null, reason: 'not_enough_responses', peers: votes, votes: {} };
