@@ -2,7 +2,7 @@ services:
   statusmon:
     # ── Imagen (Docker Hub) ─────────────────────────────────────────────
     # Opción recomendada: imagen precompilada, sin necesidad de código fuente
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     #
     # Para construir desde el código fuente (sin conexión a Docker Hub):
     # Comenta la línea image: y descomenta build:

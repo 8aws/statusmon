@@ -10,7 +10,7 @@
 
 services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     environment:

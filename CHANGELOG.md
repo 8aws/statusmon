@@ -43,6 +43,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - Dependencias fijadas con `package-lock.json` y actualizadas (entre ellas nodemailer 11): sin avisos conocidos de `npm audit`.
 
 ### Changed
+- La imagen de Docker pasa a llamarse `espiralvex/statusverse`. Se sigue publicando además como `espiralvex/statusmon`, así que las instalaciones existentes no tienen que cambiar nada.
 - Los fallos durante un mantenimiento ya no restan disponibilidad ni cuentan como caídas: son paradas, que se guardan y muestran aparte.
 - Las direcciones ya no se envían a otros nodos en cada comprobación fallida, sino solo al confirmar una caída (si se activa) o al pulsar el botón; y nunca con usuario, contraseña o parámetros.
 - El resumen diario, las incidencias y los avisos terminados siguen a mano 400 días (antes 90) y después pasan al histórico. La página pública sigue enseñando lo mismo.

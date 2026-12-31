@@ -256,14 +256,14 @@ footer a:hover{color:var(--text)}
   -v /opt/statusmon/data:/data \
   -v /opt/statusmon/backups:/backups \
   -v /proc:/host/proc:ro \
-  espiralvex/statusmon:latest</div>
+  espiralvex/statusverse:latest</div>
       <button class="copy-btn" onclick="copyCode('code-docker')">Copiar</button>
     </div>
     <p class="install-note">O con Docker Compose: guarda esto como <code>docker-compose.yml</code> y ejecuta <code>docker compose up -d</code>.</p>
     <div style="position:relative">
       <div class="code-block" id="code-compose">services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     ports:
@@ -287,7 +287,7 @@ footer a:hover{color:var(--text)}
     <div style="position:relative">
       <div class="code-block" id="code-qnap">services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     ports:
@@ -312,7 +312,7 @@ footer a:hover{color:var(--text)}
     <div style="position:relative">
       <div class="code-block" id="code-synology">services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     ports:
@@ -335,7 +335,7 @@ footer a:hover{color:var(--text)}
     <div style="position:relative">
       <div class="code-block" id="code-zima">services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     ports:
@@ -361,7 +361,7 @@ mkdir -p /opt/statusmon && cd /opt/statusmon
 cat > docker-compose.yml &lt;&lt;'EOF'
 services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     ports:
@@ -384,7 +384,7 @@ docker compose up -d</div>
     <div style="position:relative">
       <div class="code-block" id="code-cosmos">services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     labels:
@@ -530,7 +530,7 @@ function updateWizard() {
 
   const yaml = `services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     environment:

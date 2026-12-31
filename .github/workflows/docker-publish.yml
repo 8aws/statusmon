@@ -1,4 +1,4 @@
-# StatusMon — GitHub Actions: Build y publicación en Docker Hub
+# StatusVerse (antes StatusMon) — GitHub Actions: Build y publicación en Docker Hub
 #
 # Se activa cuando se sube un tag con formato v* (ej: v5.6.8)
 #
@@ -9,7 +9,9 @@
 #
 # Lo que hace:
 #   1. Build multi-arch: linux/amd64, linux/arm64, linux/arm/v7
-#   2. Push a Docker Hub como espiralvex/statusmon:5.6.8 y espiralvex/statusmon:latest
+#   2. Push a Docker Hub como espiralvex/statusverse:6.0.0 y :latest, y la misma
+#      imagen como espiralvex/statusmon:6.0.0 y :latest (las instalaciones
+#      anteriores a la v6 usan ese nombre y deben seguir recibiendo versiones)
 #   3. Crea un ZIP del código fuente y lo adjunta como Release asset en GitHub
 
 name: Docker Build & Publish
@@ -20,7 +22,8 @@ on:
       - 'v*'
 
 env:
-  DOCKERHUB_REPO: espiralvex/statusmon
+  DOCKERHUB_REPO: espiralvex/statusverse
+  DOCKERHUB_REPO_OLD: espiralvex/statusmon
 
 permissions:
   contents: write
@@ -63,8 +66,10 @@ jobs:
           tags: |
             ${{ env.DOCKERHUB_REPO }}:${{ steps.version.outputs.version }}
             ${{ env.DOCKERHUB_REPO }}:latest
+            ${{ env.DOCKERHUB_REPO_OLD }}:${{ steps.version.outputs.version }}
+            ${{ env.DOCKERHUB_REPO_OLD }}:latest
           labels: |
-            org.opencontainers.image.title=StatusMon
+            org.opencontainers.image.title=StatusVerse
             org.opencontainers.image.description=Self-hosted uptime monitor
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -88,11 +93,11 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: StatusMon ${{ steps.version.outputs.tag }}
+          name: StatusVerse ${{ steps.version.outputs.tag }}
           body: |
-            ## StatusMon v${{ steps.version.outputs.version }}
+            ## StatusVerse v${{ steps.version.outputs.version }}
 
-            > StatusMon será **StatusVerse** a partir de la v6.0.
+            > StatusMon ahora es **StatusVerse**. La imagen se publica como `espiralvex/statusverse` y también como `espiralvex/statusmon`: una instalación existente no tiene que cambiar nada.
 
             ### Instalación rápida
 
@@ -104,7 +109,7 @@ jobs:
               -v /opt/statusmon/backups:/backups \
               -v /proc:/host/proc:ro \
               --restart unless-stopped \
-              espiralvex/statusmon:${{ steps.version.outputs.version }}
+              espiralvex/statusverse:${{ steps.version.outputs.version }}
             ```
 
             **Docker Compose:**

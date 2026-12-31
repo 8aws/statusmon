@@ -68,7 +68,7 @@ docker run -d --name statusmon \
   -v /opt/statusmon/data:/data \
   -v /opt/statusmon/backups:/backups \
   -v /proc:/host/proc:ro \
-  espiralvex/statusmon:latest
+  espiralvex/statusverse:latest
 ```
 
 O con Docker Compose, en un `docker-compose.yml`:
@@ -76,7 +76,7 @@ O con Docker Compose, en un `docker-compose.yml`:
 ```yaml
 services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     ports:
@@ -94,6 +94,8 @@ docker compose up -d
 Los datos (configuración, historial, credenciales) viven en esas carpetas del host y sobreviven a las actualizaciones. Sin ellas se perderían al recrear el contenedor.
 
 StatusMon **no se ejecuta como root**: al arrancar pone esas carpetas a nombre del usuario 1000 y corre como él. Con `PUID` y `PGID` eliges otro (por ejemplo, el de tu usuario del NAS). Si no puede hacerlo con seguridad (la carpeta no parece de StatusMon, el sistema de archivos no lo permite o usas la red del anfitrión con un puerto por debajo de 1024), sigue como root y lo dice en `docker logs`.
+
+La imagen se publica como `espiralvex/statusverse` y, con el mismo contenido, como `espiralvex/statusmon`: si ya usas ese nombre no tienes que cambiar nada.
 
 La página `/about` de cualquier instalación tiene las instrucciones para QNAP, Synology, ZimaOS, VPS y Cosmos, y un generador de `docker-compose.yml`. Con el ZIP del código, `sh install.sh --port 8080 --data /ruta/datos` hace lo mismo.
 

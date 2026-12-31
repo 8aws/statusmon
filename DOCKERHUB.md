@@ -1,6 +1,6 @@
 # StatusMon
 
-> **StatusMon becomes StatusVerse in v6.0.** Same project, new name.
+> **StatusMon is now StatusVerse (v6.0).** Same project, new name. The image is published as `espiralvex/statusverse` and also as `espiralvex/statusmon`: existing installs need no change.
 
 **Self-hosted uptime monitor.** Track response time, TTFB, SSL expiry and server stats without depending on any external service.
 
@@ -22,7 +22,7 @@ docker run -d \
   -v /opt/statusmon/data:/data \
   -v /opt/statusmon/backups:/backups \
   -v /proc:/host/proc:ro \
-  espiralvex/statusmon:latest
+  espiralvex/statusverse:latest
 ```
 
 Open **http://YOUR-IP:3000/admin** → set your password → add sites.
@@ -34,7 +34,7 @@ Open **http://YOUR-IP:3000/admin** → set your password → add sites.
 ```yaml
 services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     environment:
@@ -61,7 +61,7 @@ Paste this YAML in **App Store → ⊞ Custom Install**:
 ```yaml
 services:
   statusmon:
-    image: espiralvex/statusmon:latest
+    image: espiralvex/statusverse:latest
     container_name: statusmon
     restart: unless-stopped
     environment:
@@ -123,6 +123,7 @@ All data is stored in the bind-mounted `/data` directory on the host. **Never de
 |---|---|---|
 | `PORT` | `3000` | Container port |
 | `DATA_DIR` | `/data` | Data directory inside container |
+| `PUID` / `PGID` | `1000` | User and group the container runs as. `PUID=0` runs as root |
 
 All other settings (check interval, alerts, SSL, etc.) are configured from the admin panel and saved in `/data/config.json`.
 
