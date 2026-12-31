@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#07080d">
-<meta name="description" content="StatusMon — Monitor de uptime self-hosted, descentralizado y de código abierto">
-<title>StatusMon (pronto StatusVerse) — Monitor de uptime self-hosted</title>
+<meta name="description" content="StatusVerse — Monitor de uptime self-hosted, descentralizado y de código abierto">
+<title>StatusVerse — Monitor de uptime self-hosted</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;600&family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
@@ -147,7 +147,7 @@ footer a:hover{color:var(--text)}
         <circle cx="8" cy="7" r="1.2" fill="white"/>
       </svg>
     </div>
-    <h1>StatusMon<small style="display:block;font-family:var(--mono);font-size:9px;font-weight:400;color:var(--muted)">pronto StatusVerse</small></h1>
+    <h1>StatusVerse<small style="display:block;font-family:var(--mono);font-size:9px;font-weight:400;color:var(--muted)">antes StatusMon</small></h1>
   </a>
   <div class="nav-links">
     <span data-lang-picker></span>
@@ -162,9 +162,9 @@ footer a:hover{color:var(--text)}
 
 <!-- Hero -->
 <div class="hero">
-  <div class="hero-badge"><div class="hero-badge-dot"></div><span id="hero-version">StatusMon</span> · Open Source · Self-hosted</div>
+  <div class="hero-badge"><div class="hero-badge-dot"></div><span id="hero-version">StatusVerse</span> · Open Source · Self-hosted</div>
   <h2>Monitoriza tus servicios.<br><span>Sin depender de nadie.</span></h2>
-  <p>StatusMon es un monitor de uptime y rendimiento que corres en tu propio servidor. Sin suscripciones, sin límites, sin que tus datos salgan de casa.</p>
+  <p>StatusVerse es un monitor de uptime y rendimiento que corres en tu propio servidor. Sin suscripciones, sin límites, sin que tus datos salgan de casa.</p>
   <div class="hero-actions">
     <a class="btn-primary" href="#install" onclick="document.getElementById('install').scrollIntoView({behavior:'smooth'});return false;">Instalar ahora</a>
     <a class="btn-secondary" href="/status">Ver en acción →</a>
@@ -180,12 +180,12 @@ footer a:hover{color:var(--text)}
 
 <!-- Cambio de nombre -->
 <div id="statusverse" class="wizard" style="text-align:center;border-color:var(--accent)">
-  <h3>StatusMon será StatusVerse</h3>
-  <p style="margin-bottom:0">A partir de la versión 6.0. Es el mismo proyecto, con un nombre que refleja lo que ya es: una red de monitores que se comprueban entre sí.</p>
+  <h3>StatusMon ahora es StatusVerse</h3>
+  <p style="margin-bottom:0">Desde la versión 6.0. Es el mismo proyecto, con un nombre que refleja lo que ya es: una red de monitores que se comprueban entre sí. Tus datos y ajustes siguen donde estaban.</p>
 </div>
 
 <!-- Features -->
-<div class="section-title">Por qué StatusMon</div>
+<div class="section-title">Por qué StatusVerse</div>
 <div class="features">
   <div class="feature">
     <div class="feature-icon">🏠</div>
@@ -474,7 +474,7 @@ docker compose up -d</div>
     <a href="/admin">Admin</a>
     <a href="/status">Estado de esta instalación</a>
   </div>
-  StatusMon, pronto StatusVerse, es software libre. Úsalo, modifícalo y distribúyelo.
+  StatusVerse, antes StatusMon, es software libre. Úsalo, modifícalo y distribúyelo.
   <div style="margin-top:8px;font-size:10px" id="footer-node"></div>
 </footer>
 
@@ -564,7 +564,7 @@ function updateBadge() {
   const baseUrl = location.origin;
   const badgeUrl = `${baseUrl}/badge/${encodeURIComponent(name)}`;
   const preview = document.getElementById('badge-preview');
-  preview.innerHTML = `<img src="${badgeUrl}" alt="StatusMon badge" style="height:20px"><span style="font-size:11px;color:var(--muted);font-family:var(--mono)">${badgeUrl}</span>`;
+  preview.innerHTML = `<img src="${badgeUrl}" alt="StatusVerse badge" style="height:20px"><span style="font-size:11px;color:var(--muted);font-family:var(--mono)">${badgeUrl}</span>`;
   document.getElementById('badge-code').style.display = 'block';
   document.getElementById('badge-md').textContent = `![Estado ${name}](${badgeUrl})`;
   document.getElementById('badge-html').textContent = `<img src="${badgeUrl}" alt="${_t('Estado {0}', name)}">`;

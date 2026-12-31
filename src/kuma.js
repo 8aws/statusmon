@@ -64,7 +64,7 @@ function convert(monitor) {
     delete site.timeout;
     notes.push('la URL de ping es nueva: hay que cambiarla en el script');
   } else {
-    return { skip: `el tipo «${String(monitor.type).slice(0, 30)}» no existe en StatusMon` };
+    return { skip: `el tipo «${String(monitor.type).slice(0, 30)}» no existe en StatusVerse` };
   }
   return { site, notes };
 }

@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="referrer" content="no-referrer">
-<title>StatusMon · Pantalla</title>
+<title>StatusVerse · Pantalla</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -119,7 +119,7 @@ async function load() {
   } catch {
     // Unos datos viejos en la pared no pueden parecer actuales
     document.body.classList.add('stale');
-    $('alert').textContent = lastOk ? _t('Sin conexión con StatusMon. Lo que ves es de las {0}.', time(lastOk)) : _t('Sin conexión con StatusMon.');
+    $('alert').textContent = lastOk ? _t('Sin conexión con StatusVerse. Lo que ves es de las {0}.', time(lastOk)) : _t('Sin conexión con StatusVerse.');
     $('alert').className = 'alert show';
   }
 }

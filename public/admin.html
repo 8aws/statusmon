@@ -7,10 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="StatusMon">
+<meta name="apple-mobile-web-app-title" content="StatusVerse">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<title>StatusMon</title>
+<title>StatusVerse</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;600&family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
@@ -525,7 +525,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
       <rect x="13" y="20" width="3" height="5" rx="1" fill="#fff"/>
       <rect x="18" y="21" width="3" height="4" rx="1" fill="#fff" opacity=".8"/>
     </svg>
-    <div><h1>StatusMon</h1><small id="headerVersion">uptime · perf · analytics</small></div>
+    <div><h1>StatusVerse</h1><small id="headerVersion">uptime · perf · analytics</small></div>
   </a>
   <div class="header-right">
     <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">
@@ -536,7 +536,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
     <button class="btn-icon" onclick="openNotices()" title="Avisos y mantenimientos" aria-label="Avisos y mantenimientos"><i class="ti ti-speakerphone"></i></button>
     <button class="btn-icon" onclick="openSettings()" title="Ajustes"><i class="ti ti-settings"></i></button>
     <a class="btn-icon" href="/status" target="_blank" title="Vista pública" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-external-link"></i></a>
-    <a class="btn-icon" href="/about" title="Acerca de StatusMon, pronto StatusVerse" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-help"></i></a>
+    <a class="btn-icon" href="/about" title="Acerca de StatusVerse" style="text-decoration:none;display:flex;align-items:center;justify-content:center"><i class="ti ti-help"></i></a>
     <span id="updateBadge" style="display:none;background:var(--warn2);border:1px solid var(--warn);color:var(--warn);padding:3px 9px;border-radius:10px;font-size:10px;font-family:var(--mono);cursor:pointer" onclick="quickUpdate()"></span>
     <button class="btn-icon" id="logoutBtn" onclick="logout()" title="Cerrar sesión" style="display:none"><i class="ti ti-logout"></i></button>
     <button class="btn" onclick="openModal()"><i class="ti ti-plus" style="vertical-align:-2px"></i> Añadir</button>
@@ -545,7 +545,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 
 <div id="offlineBanner">Sin conexión — mostrando datos en caché</div>
 <div id="maintBanner"><i class="ti ti-tool"></i> Modo mantenimiento activo — alertas silenciadas</div>
-<div id="installBar"><span><i class="ti ti-download"></i> Instalar StatusMon como app</span><button class="btn btn-sm" id="installBtn">Instalar</button></div>
+<div id="installBar"><span><i class="ti ti-download"></i> Instalar StatusVerse como app</span><button class="btn btn-sm" id="installBtn">Instalar</button></div>
 
 <!-- ── Barra de sincronización horaria (servidor / navegador / referencia online) ── -->
 <style>
@@ -941,9 +941,9 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         <button type="button" class="btn btn-sm" onclick="sendReportNow(true)"><i class="ti ti-send"></i> Enviar el del mes pasado</button>
       </div>
       <div class="settings-section">
-        <div class="settings-section-title">Quién vigila a StatusMon</div>
+        <div class="settings-section-title">Quién vigila a StatusVerse</div>
         <div class="field"><label for="cfg-watchdog-url">Llamar a esta dirección</label><input class="setting-input full" type="url" id="cfg-watchdog-url" placeholder="https://hc-ping.com/…">
-          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">StatusMon no puede avisar si él mismo se apaga. Pon aquí la dirección de un vigilante (healthchecks.io, o una tarea de otro StatusMon) que avise cuando dejen de llegar las llamadas.</small></div>
+          <small style="color:var(--muted);font-size:12px;margin-top:4px;display:block">StatusVerse no puede avisar si él mismo se apaga. Pon aquí la dirección de un vigilante (healthchecks.io, o una tarea de otro StatusVerse) que avise cuando dejen de llegar las llamadas.</small></div>
         <div class="setting-row"><label for="cfg-watchdog-min"><div class="setting-label">Cada</div><div class="setting-sub" id="watchdog-state"></div></label><div style="display:flex;align-items:center;gap:6px"><input class="setting-input" type="number" id="cfg-watchdog-min" min="1" max="1440"><span class="setting-unit">min</span><button type="button" class="btn btn-sm" onclick="testWatchdog()">Probar</button></div></div>
       </div>
       <div class="settings-section">
@@ -1016,11 +1016,11 @@ textarea.setting-input{resize:vertical;line-height:1.5}
             <div id="mail-preset-hint" class="mail-warn" style="color:var(--muted);background:var(--faint);border-color:var(--border);margin-bottom:10px"></div>
             <div class="field"><label for="cfg-mail-user">Usuario / Email</label><input class="setting-input full" type="email" id="cfg-mail-user" placeholder="tu@gmail.com"></div>
             <div class="field"><label for="cfg-mail-pass">Contraseña de aplicación</label><input class="setting-input full" type="password" id="cfg-mail-pass"></div>
-            <div class="field"><label for="cfg-mail-from">Remitente (opcional)</label><input class="setting-input full" type="email" id="cfg-mail-from" placeholder="statusmon@gmail.com"></div>
+            <div class="field"><label for="cfg-mail-from">Remitente (opcional)</label><input class="setting-input full" type="email" id="cfg-mail-from" placeholder="statusverse@gmail.com"></div>
           </div>
           <div class="settings-section" id="mail-direct-section" style="display:none">
             <div class="mail-warn"><i class="ti ti-alert-triangle"></i> El modo <strong>Directo</strong> entrega sin relay SMTP resolviendo los MX del destinatario. No requiere configuración pero los mensajes probablemente irán a spam o serán rechazados por Gmail y Outlook. Recomendado únicamente para redes internas o servidores con PTR y SPF configurados.</div>
-            <div class="field" style="margin-top:10px"><label for="cfg-mail-from-direct">Remitente</label><input class="setting-input full" type="email" id="cfg-mail-from-direct" placeholder="statusmon@tudominio.com"></div>
+            <div class="field" style="margin-top:10px"><label for="cfg-mail-from-direct">Remitente</label><input class="setting-input full" type="email" id="cfg-mail-from-direct" placeholder="statusverse@tudominio.com"></div>
           </div>
           <div class="settings-section" id="mail-smtp-section" style="display:none">
             <button class="smtp-accordion-btn" onclick="toggleSmtpAccordion(this)">
@@ -1035,7 +1035,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
                 </div>
                 <div class="field"><label for="cfg-smtp-user">Usuario</label><input class="setting-input full" type="text" id="cfg-smtp-user" placeholder="user@dominio.com"></div>
                 <div class="field"><label for="cfg-smtp-pass">Contraseña</label><input class="setting-input full" type="password" id="cfg-smtp-pass"></div>
-                <div class="field"><label for="cfg-smtp-from">De (From)</label><input class="setting-input full" type="text" id="cfg-smtp-from" placeholder="statusmon@tudominio.com"></div>
+                <div class="field"><label for="cfg-smtp-from">De (From)</label><input class="setting-input full" type="text" id="cfg-smtp-from" placeholder="statusverse@tudominio.com"></div>
               </div>
             </div>
           </div>
@@ -1160,7 +1160,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         </div>
 
         <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-          <input id="update-url" class="setting-input" placeholder="https://…/statusmon-v6.x.y.zip" style="flex:1;min-width:200px;text-align:left">
+          <input id="update-url" class="setting-input" placeholder="https://…/statusverse-v6.x.y.zip" style="flex:1;min-width:200px;text-align:left">
           <button class="btn btn-sm" onclick="fetchUpdate()">Descargar</button>
         </div>
         <div style="font-size:12px;color:var(--muted);margin-bottom:8px">— o bien —</div>
@@ -1576,7 +1576,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
             <label class="toggle"><input type="checkbox" id="cl-private"><span class="toggle-slider"></span></label>
           </div>
           <div class="setting-row">
-            <div><div class="setting-label">Mencionar StatusMon</div></div>
+            <div><div class="setting-label">Mencionar StatusVerse</div></div>
             <label class="toggle"><input type="checkbox" id="cl-credit"><span class="toggle-slider"></span></label>
           </div>
           <div style="display:flex;gap:7px;justify-content:flex-end">
@@ -2476,7 +2476,7 @@ function showApiToken(){
   const t=serverCfg.apiToken;
   document.getElementById('api-token-new').textContent=t?_t('Cambiar token'):_t('Crear token');
   ['api-token-copy','api-wall-copy','api-token-del','api-token-help'].forEach(id=>document.getElementById(id).style.display=t?'':'none');
-  if(t)document.getElementById('api-token-help').textContent=_t('Token: {0}\n\n# Prometheus\n- job_name: statusmon\n  authorization: { credentials: "{1}" }\n  static_configs: [{ targets: ["{2}"] }]\n\n# Home Assistant (configuration.yaml)\nrest:\n  - resource: {3}/api/integration/status\n    headers: { Authorization: "Bearer {4}" }\n    sensor:\n      - name: StatusMon caídos\n        value_template: "{{ value_json.down }}"', t, t, location.host, location.origin, t);
+  if(t)document.getElementById('api-token-help').textContent=_t('Token: {0}\n\n# Prometheus\n- job_name: statusmon\n  authorization: { credentials: "{1}" }\n  static_configs: [{ targets: ["{2}"] }]\n\n# Home Assistant (configuration.yaml)\nrest:\n  - resource: {3}/api/integration/status\n    headers: { Authorization: "Bearer {4}" }\n    sensor:\n      - name: StatusVerse caídos\n        value_template: "{{ value_json.down }}"', t, t, location.host, location.origin, t);
 }
 async function newApiToken(){
   if(serverCfg.apiToken&&!confirm(_t('¿Cambiar el token? Lo que use el actual, incluidos los enlaces de pantalla, dejará de funcionar.')))return;
@@ -2548,7 +2548,7 @@ async function exportConfig(){
     const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob);
     const a=document.createElement('a');
-    a.href=url;a.download=`statusmon-config-${new Date().toISOString().slice(0,10)}.json`;
+    a.href=url;a.download=`statusverse-config-${new Date().toISOString().slice(0,10)}.json`;
     a.click();URL.revokeObjectURL(url);
   }catch(e){alert(_t('Error al exportar: ')+e.message);}
 }
@@ -3204,7 +3204,7 @@ async function downloadFile(url,fallbackName){
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }catch(e){showToast(_t('No se pudo exportar: ')+e.message,'error');}
 }
-function exportCsv(){if(currentId)downloadFile(csvUrl(),`statusmon-${currentId}.csv`);}
+function exportCsv(){if(currentId)downloadFile(csvUrl(),`statusverse-${currentId}.csv`);}
 let refreshing=false;
 
 // ─── Helpers ───────────────────────────────────────────────────────
@@ -4765,7 +4765,7 @@ function quickUpdate(){
 }
 
 checkAuth();
-fetch('/api/version').then(r=>r.json()).then(d=>{const el=document.getElementById('headerVersion');if(el)el.textContent='v'+d.version+_t(' · pronto StatusVerse');}).catch(()=>{});
+fetch('/api/version').then(r=>r.json()).then(d=>{const el=document.getElementById('headerVersion');if(el)el.textContent='v'+d.version;}).catch(()=>{});
 loadAuthStatus();
 fetchAll().then(()=>{countdown=checkIntervalSec;scheduleNasRefresh(serverCfg.nasRefreshInterval||30);});
 

@@ -106,7 +106,7 @@ const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const METRICS_FILE = path.join(DATA_DIR, 'metrics.json');
 const HEARTBEATS_FILE = path.join(DATA_DIR, 'heartbeats.json');
 const DAILY_FILE = path.join(DATA_DIR, 'daily.json');
-const STATE_FILE = path.join(DATA_DIR, 'state.json'); // lo que StatusMon recuerda de sí mismo
+const STATE_FILE = path.join(DATA_DIR, 'state.json'); // lo que StatusVerse recuerda de sí mismo
 const INCIDENTS_FILE = path.join(DATA_DIR, 'incidents.json');
 const announcements = require('./announcements');
 const monthly = require('./monthly');
@@ -125,6 +125,7 @@ const RELEASES_DIR  = path.join(DATA_DIR, 'releases');
 // ZIPs de versiones. Desde la v6 se llamarán statusverse-…: se aceptan los dos
 // nombres para que esta versión sepa actualizarse a ella.
 const isReleaseZip = f => /^status(mon|verse)-.+\.zip$/i.test(f);
+const releaseName = v => `${parseInt(v, 10) >= 6 ? 'StatusVerse' : 'StatusMon'} v${v}`;
 const releaseZipVersion = f => f.replace(/^status(mon|verse)-v?/i, '').replace(/\.zip$/i, '');
 const byVersionDesc = (a, b) => b.localeCompare(a, undefined, { numeric: true });
 
@@ -1288,7 +1289,7 @@ const MAIL_PRESETS = {
 const MAIL_TIMEOUTS = { connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 };
 
 // Entrega sin intermediario: al servidor MX de cada dominio destinatario
-async function sendDirect(smtp, subject, text, sender = 'StatusMon') {
+async function sendDirect(smtp, subject, text, sender = 'StatusVerse') {
   const name = require('os').hostname();
   const from = smtp.from || `statusmon@${name}`;
   const byDomain = new Map();
@@ -1319,10 +1320,10 @@ async function sendEmail(cfg, site, result, type) {
 
   const status = tn(ALERT_LABELS[type]?.[1] || type.toUpperCase());
 
-  const subject = `[StatusMon] ${site.name} — ${status}`;
+  const subject = `[StatusVerse] ${site.name} — ${status}`;
   const detail  = alertDetail(result);
   const date    = new Date().toLocaleString(i18n.info(notifyLang()).locale, { timeZone: maintenanceZone(cfg) });
-  const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\n${tn('Fecha: {0}', date)}\n-- StatusMon`;
+  const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\n${tn('Fecha: {0}', date)}\n-- StatusVerse`;
 
   return sendMail(smtp, subject, body);
 }
@@ -1334,7 +1335,7 @@ function mailReady(smtp = {}) {
   return MAIL_PRESETS[method] ? !!(smtp.user && smtp.pass) : !!smtp.host;
 }
 
-async function sendMail(smtp, subject, text, { to = smtp.to, name = 'StatusMon' } = {}) {
+async function sendMail(smtp, subject, text, { to = smtp.to, name = 'StatusVerse' } = {}) {
   const method = smtp.method || 'smtp';
   try {
     if (method === 'direct') {
@@ -1360,7 +1361,7 @@ async function sendMail(smtp, subject, text, { to = smtp.to, name = 'StatusMon' 
 // ─── Alert state ──────────────────────────────────────────────────
 const alertState = {}; // { siteId: { consecutive: 0, notified: false, wasDown: false } }
 // Lo ya avisado se guarda en disco: tras reiniciar no se repite el «caído» y el
-// «recuperado» llega aunque el servicio volviera con StatusMon apagado.
+// «recuperado» llega aunque el servicio volviera con StatusVerse apagado.
 const ALERT_FLAGS = ['notified', 'wasDown', 'sslWarnSent', 'sslCriticalSent', 'domainWarnSent', 'domainCriticalSent'];
 const ALERT_TIMES = ['downSince', 'lastNotified'];
 const newAlertState = () => ({ consecutive: 0, notified: false, wasDown: false, sslWarnSent: false, sslCriticalSent: false, downSince: 0, lastNotified: 0 });
@@ -1740,7 +1741,7 @@ async function checkHost() {
   saveAlertState();
 }
 
-// ─── Lo que StatusMon recuerda de sí mismo ────────────────────────
+// ─── Lo que StatusVerse recuerda de sí mismo ────────────────────────
 function loadState() {
   try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) || {}; } catch { return {}; }
 }
@@ -1801,7 +1802,7 @@ const isMajor = version => boot.major(version) !== boot.major(boot.IMAGE_VERSION
 
 function notifyUpdate(type, title, text) {
   const cfg = loadConfig();
-  const site = { id: 'update', name: 'StatusMon', url: cfg.publicUrl || require('os').hostname() };
+  const site = { id: 'update', name: 'StatusVerse', url: cfg.publicUrl || require('os').hostname() };
   notify(site, { up: type !== 'update_fail', detail: text }, type, { title, body: text.split('\n')[0] });
 }
 
@@ -1825,7 +1826,7 @@ async function checkVersion({ force = false } = {}) {
       : cfg.autoUpdate && !autoBlocker() ? tn('Se instalará sola a las {0}:00, cuando esté firmada.', autoHour(cfg))
         : tn('Se actualiza desde Ajustes → Sistema o cambiando la imagen del contenedor.'),
   ].filter(Boolean).join('\n');
-  notifyUpdate('update', tn('⬆️ StatusMon v{0} disponible', latest.version), text);
+  notifyUpdate('update', tn('⬆️ StatusVerse v{0} disponible', latest.version), text);
   return true;
 }
 
@@ -1851,7 +1852,7 @@ app.post('/api/update/check', requireAuth, async (req, res) => {
 });
 
 // ─── Vigilante externo ────────────────────────────────────────────
-// StatusMon no puede avisar de su propia caída: llama cada pocos minutos a otro
+// StatusVerse no puede avisar de su propia caída: llama cada pocos minutos a otro
 // sitio, y es ese el que avisa si dejan de llegar las llamadas
 let _lastTick = Date.now();
 let watchdogLast = null;
@@ -2706,7 +2707,7 @@ app.get('/api/history/:id/csv', (req, res) => {
   if (until) h = h.filter(e => e.ts <= until);
   const name = site?.name || req.params.id;
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="statusmon-${name.replace(/[^a-z0-9]/gi,'_')}.csv"`);
+  res.setHeader('Content-Disposition', `attachment; filename="statusverse-${name.replace(/[^a-z0-9]/gi,'_')}.csv"`);
   const rows = ['timestamp,datetime,up,responseTime_ms,ttfb_ms,statusCode,bodySize_bytes,error'];
   h.forEach(e => {
     rows.push([e.ts, new Date(e.ts).toISOString(), e.up?1:0, e.responseTime||'', e.ttfb||'', e.statusCode||'', e.bodySize||'', csvCell(e.error)].join(','));
@@ -2870,7 +2871,7 @@ function applyZip(zipFile) {
   const info = installer.inspect(zipFile);
   const backup = backupBeforeChange('pre-update');
   installer.install(zipFile);
-  try { fs.copyFileSync(zipFile, path.join(RELEASES_DIR, `statusmon-v${info.version}.zip`)); }
+  try { fs.copyFileSync(zipFile, path.join(RELEASES_DIR, `statusverse-v${info.version}.zip`)); }
   catch (e) { console.warn(`[update] No se pudo guardar ZIP en releases: ${e.message}`); }
   return { version: info.version, backup: backup.name };
 }
@@ -2906,7 +2907,7 @@ async function autoUpdate(now = Date.now()) {
     installing = false;
     if (!e.readable) return; // fallo de red o de disco: mañana se reintenta
     saveState({ autoSkip: next.version });
-    notifyUpdate('update_fail', tn('⚠️ StatusMon no se ha actualizado'), tn('La v{0} no se ha instalado: {1}', next.version, tnm(e.message)));
+    notifyUpdate('update_fail', tn('⚠️ StatusVerse no se ha actualizado'), tn('La v{0} no se ha instalado: {1}', next.version, tnm(e.message)));
   }
 }
 
@@ -2917,12 +2918,12 @@ function reportUpdate() {
     const { failed, ...rest } = app;
     boot.write(rest);
     saveState({ autoSkip: failed, updateNotice: null });
-    return notifyUpdate('update_fail', tn('⚠️ StatusMon no se ha actualizado'), tn('La v{0} no llegó a arrancar: se ha vuelto a la v{1}.', failed, APP_VERSION));
+    return notifyUpdate('update_fail', tn('⚠️ StatusVerse no se ha actualizado'), tn('La v{0} no llegó a arrancar: se ha vuelto a la v{1}.', failed, APP_VERSION));
   }
   const { updateNotice } = loadState();
   if (!updateNotice || updateNotice.to !== APP_VERSION) return;
   saveState({ updateNotice: null });
-  notifyUpdate('updated', tn('✅ StatusMon actualizado a la v{0}', APP_VERSION), tn('StatusMon se ha actualizado solo de la v{0} a la v{1}.', updateNotice.from, APP_VERSION));
+  notifyUpdate('updated', tn('✅ StatusVerse actualizado a la v{0}', APP_VERSION), tn('StatusVerse se ha actualizado solo de la v{0} a la v{1}.', updateNotice.from, APP_VERSION));
 }
 
 // ¿Trae el ZIP de esa dirección su firma al lado? Si la trae y no cuadra, fuera
@@ -3299,7 +3300,7 @@ app.get('/api/export', (req, res) => {
   if (safe.smtp?.pass) safe.smtp = { ...safe.smtp, pass: '' }; // strip password
   if (safe.cosmos?.token) safe.cosmos = { ...safe.cosmos, token: '' };
   const payload = { version: APP_VERSION, exportedAt: new Date().toISOString(), sites: loadSites(), config: safe };
-  res.setHeader('Content-Disposition', `attachment; filename="statusmon-backup-${Date.now()}.json"`);
+  res.setHeader('Content-Disposition', `attachment; filename="statusverse-backup-${Date.now()}.json"`);
   res.json(payload);
 });
 app.post('/api/import', (req, res) => {
@@ -4176,7 +4177,7 @@ app.get('/api/releases', async (req, res) => {
   if (!allMeta.find(m => m.version === APP_VERSION)) {
     allMeta.push({
       version: APP_VERSION,
-      title: `StatusMon v${APP_VERSION}`,
+      title: releaseName(APP_VERSION),
       date: new Date().toISOString().slice(0, 10),
     });
   }
@@ -4196,7 +4197,7 @@ app.get('/api/releases', async (req, res) => {
   // Add scanned files not in metadata
   scannedFiles.forEach(s => {
     if (!merged.find(r => r.version === s.version)) {
-      merged.push({ version: s.version, title: 'StatusMon v'+s.version, date: s.date, downloadUrl: s.downloadUrl, size: s.size, available: true, current: s.version === APP_VERSION });
+      merged.push({ version: s.version, title: releaseName(s.version), date: s.date, downloadUrl: s.downloadUrl, size: s.size, available: true, current: s.version === APP_VERSION });
     }
   });
 
@@ -4368,7 +4369,7 @@ app.post('/api/mail/test', requireAuth, async (req, res) => {
   const smtp = cfg.smtp;
   if (!smtp.enabled || !smtp.to) return res.status(400).json({ error: 'Email no activado o sin destinatario' });
   try {
-    await sendEmail(cfg, { name: 'Test StatusMon', url: 'https://statusmon' }, { up: true, responseTime: 0 }, 'test');
+    await sendEmail(cfg, { name: 'Test StatusVerse', url: 'https://statusverse' }, { up: true, responseTime: 0 }, 'test');
     res.json({ ok: true });
   } catch(e) {
     res.status(500).json({ error: e.message });
@@ -4540,7 +4541,7 @@ async function sendClientReport(client, month) {
   const base = publicBase(cfg.publicUrl);
   const link = base ? `${base}/cliente/${client.slug}/informe?${new URLSearchParams({ ...(client.private ? { k: client.key } : {}), month: report.month })}` : null;
   const when = new Date(`${report.month}-15T00:00:00Z`).toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const sender = cfg.statusPage?.title || 'StatusMon';
+  const sender = cfg.statusPage?.title || 'StatusVerse';
   const text = [
     weekly.monthText(report, { t: tn, locale, link }),
     report.partial ? tn('Mes en curso: datos hasta hoy.') : '',
@@ -4769,7 +4770,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`StatusMon v${APP_VERSION} :${PORT}`);
+  console.log(`StatusVerse v${APP_VERSION} :${PORT}`);
   if (push) {
     const cfg = loadConfig();
     push.init(DATA_DIR, cfg.smtp?.from ? `mailto:${cfg.smtp.from}` : undefined);

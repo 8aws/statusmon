@@ -1,6 +1,6 @@
-# StatusMon
+# StatusVerse
 
-> **StatusMon is now StatusVerse (v6.0).** Same project, new name. The image is published as `espiralvex/statusverse` and also as `espiralvex/statusmon`: existing installs need no change.
+> **StatusVerse, formerly StatusMon.** Same project, new name since v6.0. The image is published as `espiralvex/statusverse` and also as `espiralvex/statusmon`: existing installs need no change.
 
 **Self-hosted uptime monitor.** Track response time, TTFB, SSL expiry and server stats without depending on any external service.
 
@@ -79,7 +79,7 @@ services:
 x-casaos:
   main: statusmon
   title:
-    en_us: StatusMon
+    en_us: StatusVerse
   category: Network
   index: /admin
   port_map: "3000"

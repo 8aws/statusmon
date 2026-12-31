@@ -127,7 +127,7 @@ function render({ brand, report: r }) {
     ${r.notices.length ? `<h2>${_t('Avisos y mantenimientos')}</h2>${r.notices.map(a => `
       <div class="item"><div class="row"><b>${esc(a.title)}</b><span>${a.end ? `${when(a.start)} – ${when(a.end)}` : when(a.start)}</span></div>${a.services.length ? `<div class="note">${a.services.map(esc).join(', ')}</div>` : ''}</div>`).join('')}` : ''}
     <p class="foot">${_t('La disponibilidad es el porcentaje de comprobaciones correctas. Lo que no responde durante un mantenimiento es una parada: se cuenta aparte y no resta.')}</p>
-    <p class="foot">${_t('Generado el {0}', date(Date.now(), { year: 'numeric' }))}${brand.credit ? ' · StatusMon' : ''}</p>`;
+    <p class="foot">${_t('Generado el {0}', date(Date.now(), { year: 'numeric' }))}${brand.credit ? ' · StatusVerse' : ''}</p>`;
 }
 
 function fail(message) { sheet.innerHTML = `<div class="empty">${message}</div>`; }

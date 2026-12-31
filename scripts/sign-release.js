@@ -45,8 +45,8 @@ const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 
   }
 
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'statusmon-release-'));
-  const zipFile = path.join(out, `statusmon-v${version}.zip`);
-  git('archive', '--format=zip', `--prefix=statusmon-v${version}/`, '-o', zipFile, ref, '--', '.', ':(exclude).github');
+  const zipFile = path.join(out, `statusverse-v${version}.zip`);
+  git('archive', '--format=zip', `--prefix=statusverse-v${version}/`, '-o', zipFile, ref, '--', '.', ':(exclude).github');
   fs.writeFileSync(`${zipFile}.sig`, signature.sign(version, fs.readFileSync(zipFile), privateKey) + '\n');
 
   if (dryRun) return console.log(`Sin subir nada:\n${zipFile}\n${zipFile}.sig`);

@@ -83,7 +83,7 @@ function brand(b) {
   logo.hidden = !b.logo;
   if (b.logo) logo.src = b.logo;
   const site = /^https?:\/\//.test(b.website) ? `<a href="${esc(b.website)}" rel="noreferrer">${esc(new URL(b.website).hostname)}</a>` : '';
-  document.getElementById('footer').innerHTML = [site, b.credit ? _t('Monitorizado con StatusMon') : ''].filter(Boolean).join(' · ');
+  document.getElementById('footer').innerHTML = [site, b.credit ? _t('Monitorizado con StatusVerse') : ''].filter(Boolean).join(' · ');
 }
 
 const bars = (days, today) => days.map((pct, i) => {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# StatusMon (pronto StatusVerse) — script de instalación rápida
+# StatusVerse (antes StatusMon) — script de instalación rápida
 #
 # Uso:
 #   sh install.sh                            → acceso directo en puerto 3000
@@ -32,7 +32,7 @@ done
 
 echo ""
 echo "  ╔═══════════════════════════════════════╗"
-echo "  ║     StatusMon — Monitor de uptime     ║"
+echo "  ║     StatusVerse — Monitor de uptime   ║"
 echo "  ╚═══════════════════════════════════════╝"
 echo ""
 
@@ -79,7 +79,7 @@ docker compose up -d
 
 echo ""
 echo "${GREEN}╔══════════════════════════════════════════════════╗${NC}"
-echo "${GREEN}║           StatusMon instalado y corriendo         ║${NC}"
+echo "${GREEN}║           StatusVerse instalado y corriendo      ║${NC}"
 echo "${GREEN}╚══════════════════════════════════════════════════╝${NC}"
 echo ""
 

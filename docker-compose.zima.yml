@@ -1,4 +1,4 @@
-# StatusMon — docker-compose para ZimaOS / ZimaBlade / ZimaBoard
+# StatusVerse — docker-compose para ZimaOS / ZimaBlade / ZimaBoard
 # Imagen de Docker Hub, sin compilar nada. A partir de la v6, StatusVerse.
 #
 # INSTALACIÓN VÍA APP STORE (más fácil):
@@ -51,7 +51,7 @@ x-casaos:
   tagline:
     en_us: Monitor your services without depending on anyone.
   title:
-    en_us: StatusMon
+    en_us: StatusVerse
   tips:
     before_install:
       en_us: |

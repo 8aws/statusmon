@@ -13,7 +13,7 @@ function parseHeaders(text) {
     const at = line.indexOf(':');
     const name = line.slice(0, at).trim(), value = line.slice(at + 1).trim();
     if (at < 1 || !TOKEN.test(name) || !/^[\t\x20-\x7e\x80-\xff]*$/.test(value)) throw new Error(`Cabecera no válida: ${line.slice(0, 40)}`);
-    if (RESERVED.includes(name.toLowerCase())) throw new Error(`La cabecera ${name} la pone StatusMon`);
+    if (RESERVED.includes(name.toLowerCase())) throw new Error(`La cabecera ${name} la pone StatusVerse`);
     headers[name] = value;
   }
   return headers;

@@ -50,7 +50,7 @@ function verifyCode(secret, code, lastStep = 0, now = Date.now()) {
   return null;
 }
 
-const otpauth = (secret, account) => `otpauth://totp/StatusMon:${encodeURIComponent(account)}?secret=${secret}&issuer=StatusMon`;
+const otpauth = (secret, account) => `otpauth://totp/StatusVerse:${encodeURIComponent(account)}?secret=${secret}&issuer=StatusVerse`;
 
 // Códigos de un solo uso para cuando no se tiene el móvil. Se guarda su huella
 const fingerprint = code => crypto.createHash('sha256').update(String(code).toLowerCase().replace(/[^0-9a-f]/g, '')).digest('hex');

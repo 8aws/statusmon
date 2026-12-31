@@ -90,7 +90,7 @@ module.exports = function registerNetworkRoutes(app, configLoader) {
   });
 
   // ─── Modo bootstrap (público, sin contraseña) ─────────────────
-  // /statusverse/… es el nombre que usará la v6; se atienden los dos
+  // /statusverse/… es el nombre desde la v6; se atienden los dos
   const bootstrap = (req, res, next) => {
     const net = configLoader().network;
     return net?.enabled && net.isBootstrap ? next() : res.status(404).json({ error: 'Not a bootstrap server' });

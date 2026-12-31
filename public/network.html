@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#080b14">
-<meta name="description" content="Red StatusVerse, de StatusMon — red colaborativa de monitorización distribuida">
-<title>Red StatusVerse · StatusMon</title>
+<meta name="description" content="Red StatusVerse, de StatusVerse — red colaborativa de monitorización distribuida">
+<title>Red StatusVerse</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
@@ -48,6 +48,7 @@ nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0
 .nav-link{font-size:10px;color:var(--fog);text-decoration:none;text-transform:uppercase;letter-spacing:.1em;transition:.15s}
 .nav-link:hover{color:var(--pulse)}
 .nav-link.active{color:var(--pulse)}
+@media(max-width:440px){nav{gap:12px;flex-wrap:wrap}.nav-links{gap:14px}}
 
 /* ── Hero ── */
 .hero{text-align:center;padding:0 0 60px;position:relative}
@@ -161,7 +162,7 @@ footer a:hover{color:var(--pulse)}
         <circle cx="7" cy="6.5" r="1.1" fill="white"/>
       </svg>
     </div>
-    <div><div class="nav-title">StatusMon</div><span class="nav-sub">Red StatusVerse</span></div>
+    <div><div class="nav-title">StatusVerse</div><span class="nav-sub">Red StatusVerse</span></div>
   </a>
   <div class="nav-links">
     <a class="nav-link" href="/status">Estado</a>
@@ -174,7 +175,7 @@ footer a:hover{color:var(--pulse)}
 <div class="hero">
   <div class="hero-label">Red StatusVerse</div>
   <h1>Monitorización<br><em>sin fronteras</em></h1>
-  <p class="hero-desc">Cada instalación de StatusMon puede unirse a la red StatusVerse. Los nodos se descubren solos y comprueban desde fuera si un servicio está caído de verdad.</p>
+  <p class="hero-desc">Cada instalación puede unirse a la red StatusVerse. Los nodos se descubren solos y comprueban desde fuera si un servicio está caído de verdad.</p>
   <div class="live-indicator"><div class="live-dot"></div><span id="last-update-text">Cargando…</span></div>
 </div>
 

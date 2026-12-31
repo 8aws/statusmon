@@ -82,7 +82,7 @@ self.addEventListener('fetch', e => {
 // Fuera de «fetch»: al despertar por un aviso solo cuenta lo registrado al cargar
 // ─── Push event handler ───────────────────────────────────────────
 self.addEventListener('push', e => {
-  let data = { title: 'StatusMon', body: 'Nueva alerta', url: '/admin' };
+  let data = { title: 'StatusVerse', body: 'Nueva alerta', url: '/admin' };
   try { data = { ...data, ...e.data.json() }; } catch {}
   e.waitUntil(
     self.registration.showNotification(data.title, {

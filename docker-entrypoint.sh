@@ -1,5 +1,5 @@
 #!/bin/sh
-# Arranca StatusMon sin privilegios. El contenedor empieza como root solo para
+# Arranca StatusVerse sin privilegios. El contenedor empieza como root solo para
 # poner a nombre de ese usuario las carpetas de una instalación anterior. Si no
 # puede hacerlo con seguridad, sigue como root y lo dice en el registro.
 set -e
@@ -13,7 +13,7 @@ BACKUPS_DIR=${BACKUPS_DIR:-/backups}
 if [ "$(id -u)" != 0 ] || [ "$PUID" = 0 ]; then exec "$@"; fi
 
 keep_root() {
-  echo "[usuario] $1: StatusMon sigue como root" >&2
+  echo "[usuario] $1: StatusVerse sigue como root" >&2
   shift
   exec "$@"
 }
@@ -29,12 +29,12 @@ give() {
   find "$@" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} + 2>/dev/null || true
 }
 
-# Solo carpetas que son claramente de StatusMon: montar otra por error no debe
+# Solo carpetas que son claramente de StatusVerse: montar otra por error no debe
 # acabar con todos sus archivos cambiados de dueño
 if [ -z "$(ls -A "$DATA_DIR")" ] || [ -f "$DATA_DIR/config.json" ] || [ -f "$DATA_DIR/sites.json" ] || [ -f "$DATA_DIR/.secret" ]; then
   give "$DATA_DIR/"
 else
-  keep_root "$DATA_DIR no parece una carpeta de datos de StatusMon" "$@"
+  keep_root "$DATA_DIR no parece una carpeta de datos de StatusVerse" "$@"
 fi
 # De la de copias, solo ella y sus copias
 give "$BACKUPS_DIR/" -maxdepth 0

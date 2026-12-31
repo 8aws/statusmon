@@ -1,6 +1,6 @@
-# StatusMon
+# StatusVerse
 
-> **StatusMon será StatusVerse a partir de la v6.0.** Es el mismo proyecto con otro nombre.
+> **Antes StatusMon.** Desde la v6.0 se llama StatusVerse: es el mismo proyecto.
 
 Monitor de uptime, rendimiento y copias de seguridad para tu propio servidor. Un contenedor, sin base de datos, sin registro y sin telemetría.
 
@@ -27,7 +27,7 @@ Monitor de uptime, rendimiento y copias de seguridad para tu propio servidor. Un
 - ntfy, Discord, Slack, Telegram, webhook genérico, correo y notificaciones push
 - Con prioridad de ntfy a elegir, en general o por servicio, y ventanas de mantenimiento
 - Dependencias entre servicios, recordatorios, silencio temporal y resumen semanal
-- Un vigilante externo puede avisar si es StatusMon el que se apaga
+- Un vigilante externo puede avisar si es StatusVerse el que se apaga
 
 **Muestra**
 - Panel con icono y color por tipo de servicio, filtro por webs y tareas, etiquetas y varios órdenes
@@ -93,7 +93,7 @@ docker compose up -d
 
 Los datos (configuración, historial, credenciales) viven en esas carpetas del host y sobreviven a las actualizaciones. Sin ellas se perderían al recrear el contenedor.
 
-StatusMon **no se ejecuta como root**: al arrancar pone esas carpetas a nombre del usuario 1000 y corre como él. Con `PUID` y `PGID` eliges otro (por ejemplo, el de tu usuario del NAS). Si no puede hacerlo con seguridad (la carpeta no parece de StatusMon, el sistema de archivos no lo permite o usas la red del anfitrión con un puerto por debajo de 1024), sigue como root y lo dice en `docker logs`.
+StatusVerse **no se ejecuta como root**: al arrancar pone esas carpetas a nombre del usuario 1000 y corre como él. Con `PUID` y `PGID` eliges otro (por ejemplo, el de tu usuario del NAS). Si no puede hacerlo con seguridad (la carpeta no parece de StatusVerse, el sistema de archivos no lo permite o usas la red del anfitrión con un puerto por debajo de 1024), sigue como root y lo dice en `docker logs`.
 
 La imagen se publica como `espiralvex/statusverse` y, con el mismo contenido, como `espiralvex/statusmon`: si ya usas ese nombre no tienes que cambiar nada.
 
@@ -157,7 +157,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── historico-AAAA.smz   # Histórico de más de un año, comprimido y cifrado
 ├── .archivekey          # Clave del histórico (generada automáticamente)
 ├── alerts.json          # Avisos enviados y pendientes
-├── state.json           # Lo que StatusMon recuerda entre reinicios
+├── state.json           # Lo que StatusVerse recuerda entre reinicios
 ├── sessions.json        # Sesiones abiertas (no va en los backups)
 ├── .secret              # Clave de cifrado AES-256 (generada automáticamente)
 ├── .sessionkey          # Clave que firma las sesiones (generada automáticamente)
@@ -182,7 +182,7 @@ Si `config.json` se daña y no hay ningún backup, el panel queda cerrado: arreg
 
 ## Actualizar
 
-StatusMon mira una vez al día si hay una versión nueva en GitHub y avisa **una vez por versión** por tus canales (webhook, correo y navegador). El panel lo muestra en **Ajustes → Sistema**, donde también se puede comprobar al momento o desactivar.
+StatusVerse mira una vez al día si hay una versión nueva en GitHub y avisa **una vez por versión** por tus canales (webhook, correo y navegador). El panel lo muestra en **Ajustes → Sistema**, donde también se puede comprobar al momento o desactivar.
 
 | Qué versión | Cómo se actualiza |
 |---|---|
@@ -198,7 +198,7 @@ Una actualización por ZIP **no toca la imagen**: la versión nueva se guarda en
 
 ### Sola
 
-En **Ajustes → Sistema → Instalarlas solas**, a la hora que elijas. Viene desactivado. Solo instala versiones **firmadas** por quien publica StatusMon y de la misma versión mayor. Fuera de Docker hace falta que algo vuelva a arrancar la app (pm2, systemd…) y definir `AUTO_RESTART=1`.
+En **Ajustes → Sistema → Instalarlas solas**, a la hora que elijas. Viene desactivado. Solo instala versiones **firmadas** por quien publica StatusVerse y de la misma versión mayor. Fuera de Docker hace falta que algo vuelva a arrancar la app (pm2, systemd…) y definir `AUTO_RESTART=1`.
 
 ### Cambiando la imagen
 
@@ -209,7 +209,7 @@ docker compose pull && docker compose up -d
 ### Compilando desde el código
 
 ```bash
-sh statusmon-vNUEVA/update.sh /ruta/a/statusmon
+sh statusverse-vNUEVA/update.sh /ruta/a/statusmon
 ```
 
 > Los datos en `/data` nunca se borran al actualizar.
@@ -255,7 +255,7 @@ En **Ajustes → Notificaciones** se elige el canal general; cada servicio puede
 
 **Cronología de cada caída:** en la ficha del servicio, cada incidencia despliega qué falló y si cambió el error, por qué canales se avisó (y cuáles fallaron, con el motivo), lo que se calló y por qué (silenciado, dependiente, esperando a la red), cuándo volvió y cuánto duró. Solo se ve en el panel: a la página pública no sale nada de esto. Las caídas anteriores a la 6.0 solo tienen principio y fin.
 
-**Confirmar antes de avisar** (Ajustes → Red, desactivado de serie): cuando un servicio va a darse por caído, StatusMon pregunta a otros nodos. Si ellos sí llegan, el aviso espera: puede ser cosa de tu conexión. Si sigue fallando desde aquí pasados 15 minutos (configurable), avisa igualmente; y si la red no contesta, avisa como siempre.
+**Confirmar antes de avisar** (Ajustes → Red, desactivado de serie): cuando un servicio va a darse por caído, StatusVerse pregunta a otros nodos. Si ellos sí llegan, el aviso espera: puede ser cosa de tu conexión. Si sigue fallando desde aquí pasados 15 minutos (configurable), avisa igualmente; y si la red no contesta, avisa como siempre.
 
 - Solo se pregunta por fallos de conexión y errores 5xx, que es lo que otro nodo puede comprobar.
 - Los nodos son de otras personas y reciben la dirección del servicio. Nunca la de los ocultos en la página pública, ni las privadas, ni las que lleven usuario, contraseña o parámetros.
@@ -359,7 +359,7 @@ curl -X DELETE https://status.example.com/api/v1/maintenance -H "Authorization: 
 - `services` se puede omitir si la clave tiene sus servicios marcados (vale para todos ellos); con «todos los servicios» hay que decir cuáles. `minutes` va de 1 a 1440 y `announce` lo publica además en la página de estado.
 - El alta devuelve el `id` y, en las tareas, la `pingUrl`. Repetirla devuelve el que ya existe, sin duplicarlo ni cambiarlo (la web se reconoce por su dirección y la tarea por su nombre).
 - Lo que se da de alta nace **oculto** y sin etiquetas: desde el panel se decide si se enseña y a qué cliente. La clave puede abrir mantenimientos sobre lo que ella misma dio de alta.
-- Quien tenga una clave con altas puede hacer que StatusMon compruebe cualquier dirección que alcance, también de la red local, y ver si responde. Dásela solo a lo que sea tuyo.
+- Quien tenga una clave con altas puede hacer que StatusVerse compruebe cualquier dirección que alcance, también de la red local, y ver si responde. Dásela solo a lo que sea tuyo.
 
 ### Cosmos Cloud
 
@@ -367,9 +367,9 @@ En **Ajustes → Datos → Cosmos**, con la dirección de tu Cosmos y una clave 
 
 - **Rutas como servicios:** eliges cuáles añadir. Entran ocultas en la página pública. En las que exigen acceso, la comprobación web solo llega hasta el login.
 - **Contenedores:** avisa si uno que estaba en marcha se para o deja de estar sano (tras 3 o 4 minutos, para no avisar mientras se actualiza) y cuando vuelve. Puedes excluir los que se paran a propósito. Si su servicio ya está caído, llega un solo aviso que dice además qué le pasa al contenedor.
-- Si StatusMon deja de poder leer Cosmos (clave caducada, sin conexión), también lo avisa.
+- Si StatusVerse deja de poder leer Cosmos (clave caducada, sin conexión), también lo avisa.
 
-La clave se guarda cifrada y no sale en las exportaciones. Hace falta un Cosmos con claves de API (0.24) y usar su **nombre de dominio**, no la IP. Si StatusMon corre en el mismo servidor, evita que la consulta salga a internet:
+La clave se guarda cifrada y no sale en las exportaciones. Hace falta un Cosmos con claves de API (0.24) y usar su **nombre de dominio**, no la IP. Si StatusVerse corre en el mismo servidor, evita que la consulta salga a internet:
 
 ```yaml
 extra_hosts:
@@ -460,7 +460,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 ## Vigilar tareas (heartbeats)
 
-Para copias de seguridad, cron y scripts: es la tarea la que avisa a StatusMon, y si no avisa a tiempo salta la alerta.
+Para copias de seguridad, cron y scripts: es la tarea la que avisa a StatusVerse, y si no avisa a tiempo salta la alerta.
 
 1. En el panel, **Añadir → Tarea (heartbeat)**: indica cada cuánto se ejecuta y el margen antes de avisar.
 2. Copia la **URL de ping** del editor. Es secreta: quien la tenga puede dar la tarea por hecha.
@@ -477,7 +477,7 @@ fi
 
 Las tareas nuevas nacen ocultas en `/status`; se pueden mostrar desde el editor.
 
-Una tarea queda **Pendiente**, sin avisar, hasta su primer ping, al reanudarla, o si el plazo venció con StatusMon apagado.
+Una tarea queda **Pendiente**, sin avisar, hasta su primer ping, al reanudarla, o si el plazo venció con StatusVerse apagado.
 
 ---
 
@@ -502,7 +502,7 @@ volumes:
 
 ## Conexiones salientes
 
-Además de tus servicios y avisos, StatusMon contacta con:
+Además de tus servicios y avisos, StatusVerse contacta con:
 
 - `api.github.com`, para saber si hay una versión nueva (como mucho una vez por hora)
 - `www.cloudflare.com`, para comparar la hora del servidor (cada 5 minutos)

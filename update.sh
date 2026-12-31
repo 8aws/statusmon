@@ -1,8 +1,8 @@
 #!/bin/sh
-# StatusMon — script de actualización
+# StatusVerse — script de actualización
 # Uso: sh update.sh
 # Ejecutar desde la carpeta nueva descomprimida, apuntando a la instalación existente
-# Ejemplo: sh statusmon-v3/update.sh (desde el directorio padre)
+# Ejemplo: sh statusverse-v6/update.sh (desde el directorio padre)
 
 set -e
 
@@ -15,14 +15,14 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TARGET="${1:-$(pwd)}"
 
 echo ""
-echo "StatusMon — Actualización"
+echo "StatusVerse — Actualización"
 echo "Origen:  $SCRIPT_DIR"
 echo "Destino: $TARGET"
 echo ""
 
-# Verificar que el destino parece una instalación de StatusMon
+# Verificar que el destino parece una instalación de StatusVerse
 if [ ! -f "$TARGET/docker-compose.yml" ] || [ ! -f "$TARGET/src/server.js" ]; then
-  echo "${RED}✗ No parece una instalación de StatusMon en: $TARGET${NC}"
+  echo "${RED}✗ No parece una instalación de StatusVerse en: $TARGET${NC}"
   echo "  Uso: sh update.sh /ruta/a/statusmon"
   exit 1
 fi

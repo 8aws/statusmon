@@ -1,6 +1,6 @@
 # Changelog
 
-Todos los cambios relevantes de StatusMon se documentan aquí.
+Todos los cambios relevantes de StatusVerse (antes StatusMon) se documentan aquí.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
@@ -8,6 +8,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 ## [Sin publicar] — 6.0 (StatusVerse)
 
 **Al actualizar:**
+- StatusMon pasa a llamarse StatusVerse. Tus datos, carpetas y contenedor no cambian. Los correos llegan con el asunto `[StatusVerse]`: si los filtras por `[StatusMon]`, cambia el filtro.
 - Quien tenga el navegador en un idioma distinto del español verá la aplicación en inglés. Se cambia con el selector de idioma.
 - El contenedor deja de ejecutarse como root: en el primer arranque, las carpetas de datos y copias pasan a ser del usuario 1000. Si algo tuyo lee esas carpetas desde fuera, ten en cuenta el cambio; `PUID`/`PGID` eligen otro usuario y `PUID=0` lo deja como antes.
 - El panel ya no se puede incrustar en otra web. La página de estado, el widget, la pantalla y las páginas de cliente sí.
@@ -43,6 +44,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - Dependencias fijadas con `package-lock.json` y actualizadas (entre ellas nodemailer 11): sin avisos conocidos de `npm audit`.
 
 ### Changed
+- **Nuevo nombre: StatusVerse** en pantallas, avisos, correos, app instalable y documentación; el ZIP de cada versión pasa a ser `statusverse-vX.Y.Z.zip`. No cambian las rutas, las métricas de Prometheus, el nombre con el que se identifica ante las webs vigiladas ni nada de lo guardado.
 - La imagen de Docker pasa a llamarse `espiralvex/statusverse`. Se sigue publicando además como `espiralvex/statusmon`, así que las instalaciones existentes no tienen que cambiar nada.
 - Los fallos durante un mantenimiento ya no restan disponibilidad ni cuentan como caídas: son paradas, que se guardan y muestran aparte.
 - Las direcciones ya no se envían a otros nodos en cada comprobación fallida, sino solo al confirmar una caída (si se activa) o al pulsar el botón; y nunca con usuario, contraseña o parámetros.

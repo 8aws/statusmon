@@ -1,5 +1,5 @@
 #!/bin/sh
-# StatusMon (pronto StatusVerse) — instalador para ZimaOS / ZimaBlade / ZimaBoard
+# StatusVerse (antes StatusMon) — instalador para ZimaOS / ZimaBlade / ZimaBoard
 #
 # Uso:
 #   sh install-zima.sh                    → datos en ~/AppData/statusMon, puerto 3000
@@ -11,7 +11,7 @@
 #   2. En ZimaOS Files sube el ZIP (p.ej. a ~/ o ~/DATA/)
 #   3. Clic derecho → Extract Here
 #   4. Abre el Terminal de ZimaOS y ejecuta:
-#        cd ~/statusmon-v*
+#        cd ~/statusverse-v*
 #        sh install-zima.sh
 
 set -e
@@ -37,14 +37,14 @@ done
 
 echo ""
 echo "  ╔══════════════════════════════════════════════╗"
-echo "  ║   StatusMon — Instalador para ZimaOS         ║"
+echo "  ║   StatusVerse — Instalador para ZimaOS       ║"
 echo "  ╚══════════════════════════════════════════════╝"
 echo ""
 
 # ── Verificar que estamos en el directorio correcto ───────────────────
 if [ ! -f "package.json" ] || [ ! -f "docker-compose.zima.yml" ]; then
-  echo "${RED}✗ Ejecuta este script desde el directorio de StatusMon.${NC}"
-  echo "  Ejemplo: cd ~/statusmon-v* && sh install-zima.sh"
+  echo "${RED}✗ Ejecuta este script desde el directorio de StatusVerse.${NC}"
+  echo "  Ejemplo: cd ~/statusverse-v* && sh install-zima.sh"
   exit 1
 fi
 
@@ -80,7 +80,7 @@ docker compose -f docker-compose.zima.local.yml up -d
 
 echo ""
 echo "${GREEN}╔══════════════════════════════════════════════════════╗${NC}"
-echo "${GREEN}║        StatusMon instalado en ZimaOS ✓               ║${NC}"
+echo "${GREEN}║        StatusVerse instalado en ZimaOS ✓             ║${NC}"
 echo "${GREEN}╚══════════════════════════════════════════════════════╝${NC}"
 echo ""
 

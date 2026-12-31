@@ -86,7 +86,7 @@ function evaluate(site, now = Date.now()) {
     : `No ha llegado ningún ping (se esperaba cada ${fmtSpan(intervalSec(site) * 1000)})`;
   if (r.downSince) return { ...base, up: false, error };
 
-  // Si el plazo venció con StatusMon apagado, el ping pudo perderse: se concede
+  // Si el plazo venció con StatusVerse apagado, el ping pudo perderse: se concede
   // un plazo nuevo desde el arranque. Una sola vez (graceUntil se guarda), para
   // que los reinicios frecuentes no escondan una tarea que ya no se ejecuta.
   if (!r.graceUntil) {

@@ -22,7 +22,7 @@ const METRICS = [
 
 function prometheus(rows, version) {
   const out = [
-    '# HELP statusmon_info Versión de StatusMon', '# TYPE statusmon_info gauge',
+    '# HELP statusmon_info Versión de StatusVerse', '# TYPE statusmon_info gauge',
     `statusmon_info{version="${label(version)}"} 1`,
   ];
   for (const [name, help, value] of METRICS) {
