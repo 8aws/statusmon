@@ -33,6 +33,7 @@ Monitor de uptime, rendimiento y copias de seguridad para tu propio servidor. Un
 - Panel con icono y color por tipo de servicio, filtro por webs y tareas, etiquetas y varios órdenes
 - Diseño Aurora, o el clásico si lo prefieres
 - Página de estado pública, con colores propios, 90 días de historial, incidencias con notas y RSS, y servicios que puedes ocultar
+- [Informe mensual y páginas por cliente](#informe-mensual-y-páginas-por-cliente), con su logotipo y su color
 - [Modo pantalla](#modo-pantalla) para una tablet o una tele
 - Badges para tu web (`/badge/<nombre>`) y widget para incrustar (`/widget`)
 - PWA instalable en móvil y escritorio
@@ -142,9 +143,10 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── history.json         # Historial de checks (hasta 10 080 entradas por sitio)
 ├── heartbeats.json      # Último ping de cada tarea (heartbeat)
 ├── metrics.json         # Métricas del servidor (RAM, CPU, disco)
-├── daily.json           # Resumen por día (historial de 90 días)
+├── daily.json           # Resumen por día (un año largo, para los informes)
 ├── incidents.json       # Incidencias y sus notas
 ├── announcements.json   # Avisos y mantenimientos publicados a mano
+├── clients.json         # Páginas por cliente (con la clave de sus enlaces)
 ├── alerts.json          # Avisos enviados y pendientes
 ├── state.json           # Lo que StatusMon recuerda entre reinicios
 ├── sessions.json        # Sesiones abiertas (no va en los backups)
@@ -252,6 +254,20 @@ Con **Permitir suscribirse**, los visitantes reciben esos avisos (y, si quieres,
 
 ---
 
+## Informe mensual y páginas por cliente
+
+**Ajustes → Informes** abre el informe de cada mes (`/informe`): disponibilidad, incidencias, tiempo caído y tiempo de respuesta medio por servicio. «Imprimir o guardar en PDF» lo deja listo para enviar. En **Ajustes → Notificaciones → Resúmenes** se puede recibir además, el día 1, el resumen del mes anterior.
+
+Ahí mismo se crean las **páginas por cliente** (`/cliente/<nombre>`): su logotipo, su color, un texto de bienvenida y solo sus servicios (elegidos uno a uno o por etiqueta), con su propio informe.
+
+- Salen todos los servicios asignados al cliente, también los ocultos en la página general. Ninguno lleva direcciones ni motivos técnicos.
+- De serie, solo se entra con su enlace, que lleva una clave. «Enlace nuevo» anula el anterior. Trátalo como una contraseña de solo lectura.
+- Un cliente nunca ve nombres de servicios de otro. Los avisos generales (sin servicios marcados) sí los ven todos: no pongas en ellos nada de un cliente concreto.
+
+Los informes salen del resumen diario, que desde la 6.0 se guarda algo más de un año. De antes solo hay lo que ya estuviera guardado (hasta 90 días), y sin tiempos de respuesta.
+
+---
+
 ## Idiomas
 
 La aplicación está en **español** e **inglés**. Cada navegador ve el suyo (un navegador en otro idioma ve inglés) y se puede cambiar con el selector de la página pública, el acceso, o **Ajustes → Apariencia**. El idioma de los avisos (correo, ntfy, Telegram, resumen semanal) es aparte: **Ajustes → Notificaciones → Idioma de los avisos**, español de serie.
@@ -348,6 +364,12 @@ El token se obtiene con `POST /api/auth/login`.
 | GET/POST | `/api/announcements` | * | Avisos publicados a mano: `{"kind":"info\|incident\|maintenance","title":"…","text":"…","services":["id"],"start":<ms>,"end":<ms>,"notify":true}` |
 | PUT/DELETE | `/api/announcements/:id` | * | Editar o borrar un aviso |
 | POST | `/api/announcements/:id/updates` | * | Novedad: `{"text":"…","resolve":true,"notify":true}` |
+| GET | `/api/report/monthly` | * | Informe de un mes: `?month=2027-01&client=<id>` |
+| GET/POST | `/api/clients` | * | Páginas por cliente |
+| PUT/DELETE | `/api/clients/:id` | * | Editar o borrar un cliente |
+| POST | `/api/clients/:id/key` | * | Enlace nuevo (anula el anterior) |
+| GET | `/api/client/:nombre` | clave | Estado de sus servicios: `?k=<clave>` |
+| GET | `/api/client/:nombre/report` | clave | Su informe: `?k=<clave>&month=2027-01` |
 | GET | `/metrics` | token | Métricas para Prometheus |
 | GET | `/api/integration/status` | token | Resumen para Home Assistant |
 | GET | `/api/network/map` | — | Nodos visibles de la red |
@@ -446,6 +468,8 @@ statusmon/
 │   ├── heartbeats.js      # Estado de las tareas (heartbeats)
 │   ├── incidents.js       # Historial de incidencias y RSS
 │   ├── announcements.js   # Avisos a mano y mantenimientos anunciados
+│   ├── monthly.js         # Informe mensual
+│   ├── clients.js         # Páginas por cliente
 │   ├── security.js        # Verificación en dos pasos (TOTP)
 │   ├── sessions.js        # Sesiones abiertas
 │   ├── integrations.js    # Prometheus y Home Assistant
@@ -458,6 +482,8 @@ statusmon/
 ├── public/
 │   ├── admin.html         # Panel de administración completo
 │   ├── status.html        # Página de estado pública
+│   ├── client.html        # Página de estado de un cliente
+│   ├── report.html        # Informe mensual imprimible
 │   ├── wall.html          # Modo pantalla
 │   ├── aurora.css         # Diseño Aurora
 │   ├── network.html       # Mapa y nodos de la red

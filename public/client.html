@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Estado de los servicios</title>
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css" rel="stylesheet">
+<style>
+:root{--bg:#0d1017;--card:#161a23;--line:#272d3b;--text:#eef1f7;--muted:#8d95a8;--up:#2fd68a;--down:#ff5570;--warn:#f5b83d;--accent:#7b7bff}
+:root[data-theme="light"]{--bg:#f5f6f9;--card:#fff;--line:#e2e5ec;--text:#171a22;--muted:#61687a;--up:#00875a;--down:#d11f45;--warn:#9a5b00}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;min-height:100vh;border-top:4px solid var(--accent)}
+.wrap{max-width:820px;margin:0 auto;padding:24px 20px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:14px;min-width:0}
+.brand img{max-height:48px;max-width:180px;object-fit:contain}
+h1{font-size:20px;overflow-wrap:anywhere}
+.tools{display:flex;gap:10px;align-items:center;font-size:13px}
+.btn{color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:20px;padding:6px 14px;background:var(--card)}
+.btn:hover{border-color:var(--accent)}
+.intro{color:var(--muted);white-space:pre-line;margin-bottom:20px;overflow-wrap:anywhere}
+.overall{display:flex;align-items:center;gap:12px;padding:16px 20px;border-radius:12px;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--up);margin-bottom:20px;font-size:16px;font-weight:700}
+.overall.down{border-left-color:var(--down)}.overall.maint{border-left-color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:8px}
+h2{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin:28px 0 10px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.name{display:flex;align-items:center;gap:8px;font-weight:700;min-width:0;overflow-wrap:anywhere}
+.name i{color:var(--accent);font-size:17px}
+.figures{display:flex;gap:14px;align-items:center;font-size:13px;color:var(--muted)}
+.figures b{color:var(--text)}
+.badge{border:1px solid currentColor;border-radius:20px;padding:1px 10px;font-size:12px;font-weight:700}
+.badge.up{color:var(--up)}.badge.down{color:var(--down)}.badge.maintenance{color:var(--warn)}.badge.pending{color:var(--muted)}
+.days{display:flex;gap:2px;height:22px;margin-top:10px}
+.day{flex:1;min-width:0;border-radius:2px;background:var(--up);opacity:.75}
+.day.some{background:var(--warn)}.day.bad{background:var(--down)}.day.none{background:var(--muted);opacity:.2}
+.cap{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px;gap:8px}
+.notice{border-left:4px solid var(--accent)}
+.notice.incident{border-left-color:var(--down)}.notice.maintenance{border-left-color:var(--warn)}.notice.ended{border-left-color:var(--up)}
+.title{font-weight:700;overflow-wrap:anywhere}
+.when{font-size:12px;color:var(--muted)}
+.text{white-space:pre-line;overflow-wrap:anywhere;margin-top:6px}
+.update{white-space:pre-line;overflow-wrap:anywhere;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.empty{text-align:center;color:var(--muted);padding:60px 20px}
+footer{margin-top:36px;text-align:center;font-size:12px;color:var(--muted)}
+footer a{color:var(--muted)}
+@media(max-width:600px){.day:nth-child(-n+60){display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><img id="logo" alt="" hidden><h1 id="name"></h1></div>
+    <div class="tools">
+      <span data-lang-picker></span>
+      <a class="btn" id="reportLink" hidden><i class="ti ti-report"></i> <span>Informe mensual</span></a>
+    </div>
+  </header>
+  <main id="content"><div class="empty">Cargando…</div></main>
+  <footer id="footer"></footer>
+</div>
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
+<script>
+const slug = location.pathname.split('/')[2] || '';
+const key = new URLSearchParams(location.search).get('k');
+const query = key ? '?k=' + encodeURIComponent(key) : '';
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmtMs = ms => ms == null ? null : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s';
+const when = ts => new Date(ts).toLocaleString(I18N.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const span = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`; };
+const ICONS = { web: 'ti-world', task: 'ti-clock-check', tcp: 'ti-plug-connected', ssl: 'ti-certificate', dns: 'ti-sitemap' };
+const STATES = { up: _t('Operativo'), down: _t('Caído'), maintenance: _t('Mantenim.'), pending: _t('Pendiente') };
+const NOTICE = { scheduled: _t('Programado'), active: _t('En curso'), ended: _t('Terminado') };
+
+function brand(b) {
+  document.documentElement.dataset.theme = b.theme === 'light' ? 'light' : 'dark';
+  if (/^#[0-9a-f]{6}$/i.test(b.accent)) document.documentElement.style.setProperty('--accent', b.accent);
+  document.getElementById('name').textContent = b.name;
+  document.title = `${b.name} · ${_t('Estado de los servicios')}`;
+  const logo = document.getElementById('logo');
+  logo.hidden = !b.logo;
+  if (b.logo) logo.src = b.logo;
+  const site = /^https?:\/\//.test(b.website) ? `<a href="${esc(b.website)}" rel="noreferrer">${esc(new URL(b.website).hostname)}</a>` : '';
+  document.getElementById('footer').innerHTML = [site, b.credit ? _t('Monitorizado con StatusMon') : ''].filter(Boolean).join(' · ');
+}
+
+const bars = (days, today) => days.map((pct, i) => {
+  const date = new Date(Date.parse(today + 'T00:00:00Z') - (days.length - 1 - i) * 86400000).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const cls = pct == null ? 'none' : pct === 100 ? '' : pct >= 95 ? 'some' : 'bad';
+  return `<div class="day ${cls}" title="${date}: ${pct == null ? _t('sin datos') : _t('{0}% operativo', pct)}"></div>`;
+}).join('');
+
+const notice = a => `
+  <div class="card notice ${a.kind} ${a.state}">
+    <div class="row"><span class="title">${esc(a.title)}</span><span class="when">${NOTICE[a.state]}</span></div>
+    <div class="when">${a.end ? `${when(a.start)} – ${when(a.end)}` : when(a.start)}${a.services.length ? ' · ' + a.services.map(esc).join(', ') : ''}</div>
+    ${a.text ? `<div class="text">${esc(a.text)}</div>` : ''}
+    ${[...a.updates].reverse().map(u => `<div class="update"><div class="when">${when(u.ts)}</div>${esc(u.text)}</div>`).join('')}
+  </div>`;
+
+function render(d) {
+  brand(d.brand);
+  const down = d.services.filter(s => s.state === 'down');
+  const maint = d.services.filter(s => s.state === 'maintenance');
+  const overall = down.length ? ['down', _t('{0} servicio{1} con incidencias', down.length, down.length !== 1 ? 's' : '')]
+    : maint.length ? ['maint', _t('Mantenimiento en curso')] : ['', _t('Todos los servicios operativos')];
+  const current = d.announcements.filter(a => a.state !== 'ended');
+  const past = d.announcements.filter(a => a.state === 'ended');
+  document.getElementById('content').innerHTML = `
+    ${d.brand.intro ? `<p class="intro">${esc(d.brand.intro)}</p>` : ''}
+    ${d.services.length ? `<div class="overall ${overall[0]}">${overall[1]}</div>` : ''}
+    ${current.map(notice).join('')}
+    ${d.maintenances.map(m => `<div class="card notice maintenance"><i class="ti ti-tool"></i> <b>${esc(m.site)}</b> ${m.start <= Date.now()
+      ? _t('— en mantenimiento ahora hasta las {0}', new Date(m.end).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' }))
+      : `<span class="when">${when(m.start)} – ${when(m.end)}</span>`}</div>`).join('')}
+    <h2>${_t('Servicios')}</h2>
+    ${d.services.length ? d.services.map(s => `
+      <div class="card">
+        <div class="row">
+          <div class="name"><i class="ti ${ICONS[s.kind] || ICONS.web}"></i><span>${esc(s.name)}</span></div>
+          <div class="figures">
+            ${s.uptime24h == null ? '' : `<span><b>${s.uptime24h.toFixed(1)}%</b> ${_t('uptime 24h')}</span>`}
+            ${fmtMs(s.responseTime) ? `<span><b>${fmtMs(s.responseTime)}</b></span>` : ''}
+            <span class="badge ${STATES[s.state] ? s.state : 'pending'}">${STATES[s.state] || STATES.pending}</span>
+          </div>
+        </div>
+        <div class="days">${bars(s.days, d.today)}</div>
+        <div class="cap"><span></span><span>${_t('hoy')}</span></div>
+      </div>`).join('') : `<div class="empty">${_t('Sin servicios configurados')}</div>`}
+    <h2>${_t('Incidencias de los últimos 30 días')}</h2>
+    ${d.incidents.length ? d.incidents.map(i => `
+      <div class="card">
+        <div class="row"><span class="title">${esc(i.name)}</span><span class="when">${when(i.start)} · ${i.end ? span(i.end - i.start) : _t('sigue')}</span></div>
+        ${i.note ? `<div class="text">${esc(i.note)}</div>` : ''}
+      </div>`).join('') : `<div class="card when">${_t('Sin incidencias.')}</div>`}
+    ${past.length ? `<h2>${_t('Avisos anteriores')}</h2>${past.map(notice).join('')}` : ''}`;
+  const link = document.getElementById('reportLink');
+  link.hidden = false;
+  link.href = `/cliente/${encodeURIComponent(slug)}/informe${query}`;
+}
+
+async function load() {
+  try {
+    const res = await fetch(`/api/client/${encodeURIComponent(slug)}${query}`, { cache: 'no-store' });
+    if (res.status === 404) {
+      clearInterval(timer);
+      document.getElementById('content').innerHTML = `<div class="empty">${_t('Este enlace no es válido o ya no existe.')}</div>`;
+      return;
+    }
+    if (!res.ok) throw new Error();
+    render(await res.json());
+  } catch {
+    if (!document.querySelector('.overall')) document.getElementById('content').innerHTML = `<div class="empty">${_t('Error al cargar datos')}</div>`;
+  }
+}
+const timer = setInterval(load, 60000);
+load();
+</script>
+</body>
+</html>

@@ -2,8 +2,8 @@
 // Una incidencia empieza tras varios fallos seguidos (los mismos que hacen falta
 // para avisar) y acaba con la primera comprobación que responde.
 
-const KEEP = 90 * 86400000;
-const MAX = 500;
+const KEEP = 400 * 86400000; // como el resumen diario, para los informes
+const MAX = 3000;
 const fails = new Map(); // id → { n, since }
 
 const isOpen = id => i => i.id === id && i.end === null;

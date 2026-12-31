@@ -20,10 +20,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Avisos a mano** en la página pública y en el RSS: información, incidencias y mantenimientos, con novedades, y sin nombres de servicios ocultos.
 - **Mantenimientos anunciados**: mientras duran, sus servicios no avisan.
 - **Suscripción de los visitantes** con notificaciones del navegador, sin correo ni datos personales (desactivada de serie).
+- **Informe mensual** imprimible (o PDF): disponibilidad, incidencias, tiempo caído y tiempo de respuesta. Y, si se activa, un resumen el día 1 por los canales configurados.
+- **Páginas por cliente** con su logotipo, color y solo sus servicios, accesibles con un enlace con clave.
 - **Cosmos Cloud**: sus rutas se añaden como servicios, y avisa si un contenedor se para o deja de estar sano. Con una clave de API de solo lectura.
 - **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
 
 ### Changed
+- El resumen diario, las incidencias y los avisos terminados se guardan 400 días (antes 90), para los informes. La página pública sigue enseñando lo mismo.
 - La actualización por ZIP ya no escribe sobre la imagen: cada versión se guarda en `/data/app`, así que sobrevive a recrear el contenedor.
 - Las versiones mayores se actualizan cambiando la imagen; el ZIP las rechaza.
 

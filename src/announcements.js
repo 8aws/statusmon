@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const KINDS = ['info', 'incident', 'maintenance'];
 const DAY = 86400000;
-const KEEP = 90 * DAY;   // lo que se guarda lo terminado
+const KEEP = 400 * DAY;  // lo que se guarda lo terminado, para los informes
 const SHOWN = 30 * DAY;  // lo que se enseña fuera
 const MAX = 200;
 const MAX_UPDATES = 30;
@@ -63,10 +63,10 @@ function prune(list, now = Date.now()) {
 
 // Lo que se publica. names: servicios visibles (id → nombre). Un aviso sobre
 // servicios que no se ven no sale; los nombres ocultos no salen nunca. only: ids
-// de la etiqueta que se está mirando
-function visible(list, names, { only = null, now = Date.now() } = {}) {
+// de la etiqueta que se está mirando. from/to: el periodo de un informe
+function visible(list, names, { only = null, now = Date.now(), from = now - SHOWN, to = Infinity } = {}) {
   return list
-    .filter(a => !a.end || a.end >= now - SHOWN)
+    .filter(a => (!a.end || a.end >= from) && a.start < to)
     .filter(a => !a.services.length || a.services.some(id => names.has(id) && (!only || only.has(id))))
     .sort((a, b) => b.start - a.start)
     .map(a => ({

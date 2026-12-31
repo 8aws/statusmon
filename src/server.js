@@ -106,6 +106,8 @@ const DAILY_FILE = path.join(DATA_DIR, 'daily.json');
 const STATE_FILE = path.join(DATA_DIR, 'state.json'); // lo que StatusMon recuerda de sí mismo
 const INCIDENTS_FILE = path.join(DATA_DIR, 'incidents.json');
 const announcements = require('./announcements');
+const monthly = require('./monthly');
+const clientPages = require('./clients');
 const NOTICES_FILE = path.join(DATA_DIR, 'announcements.json');
 let notices = [];
 try { notices = JSON.parse(fs.readFileSync(NOTICES_FILE, 'utf8')).filter(a => a && typeof a.id === 'string' && Array.isArray(a.services)); } catch {}
@@ -176,6 +178,7 @@ function preserveCorrupt(file) {
 
 // Las importaciones pueden pasar de los 100 KB de serie
 app.use('/api/import', express.json({ limit: '2mb' }));
+app.use('/api/clients', express.json({ limit: '600kb' })); // el logotipo va dentro
 app.use(express.json());
 
 // Idiomas: el diccionario del navegador y la traducción de los errores de la API
@@ -204,7 +207,7 @@ app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 
 // Auth middleware for all /api/* except public endpoints
 app.use('/api', (req, res, next) => {
-  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/', '/api/integration/', '/api/visitor/'];
+  const PUBLIC = ['/api/auth/login', '/api/auth/status', '/api/auth/password', '/api/version', '/api/health', '/api/time', '/api/detect-url', '/api/status/public', '/api/peer/', '/statusmon/', '/badge/', '/api/releases', '/api/about', '/api/network/stats', '/api/network/map', '/api/status-theme', '/api/push/vapid-key', '/api/heartbeat/', '/api/mute-link/', '/api/integration/', '/api/visitor/', '/api/client/'];
   const isFavicon = /^\/sites\/[^/]+\/favicon$/.test(req.path);
   if (PUBLIC.some(p => req.path.startsWith(p.replace('/api',''))) || isFavicon) return next();
   return requireAuth(req, res, next);
@@ -490,7 +493,7 @@ const DEFAULT_CONFIG = {
   sslCriticalDays: 7,  // critical alert when ≤ N days
   // Avisos del propio servidor (0 = no avisar de esa medida)
   hostAlerts: { enabled: false, disk: 90, ram: 90, cpu: 95, minutes: 5 },
-  report: { enabled: false, day: 1, hour: 9 },   // resumen semanal (lunes a las 9)
+  report: { enabled: false, day: 1, hour: 9 },   // resumen semanal (lunes a las 9); monthly: true, además uno el día 1
   watchdog: { url: '', minutes: 5 },             // latido hacia un vigilante externo
   metricsInterval: 60,      // seconds between host metrics samples
   metricsMaxHistory: 1440,  // max entries in memory (1440 × 60s = 24h)
@@ -684,7 +687,7 @@ function recordEntry(siteId, entry) {
   if (entry.ssl) drop('ssl', e => e.ssl);
   if (entry.redirects) drop('redirects', e => e.redirects);
   h.push(entry);
-  daily.record(dailyStats, siteId, dayOf(entry.ts), entry.up);
+  daily.record(dailyStats, siteId, dayOf(entry.ts), entry.up, entry.responseTime);
   const maxH = loadConfig().maxHistory || 500;
   if (h.length > maxH) history[siteId] = h.slice(-maxH);
 }
@@ -694,7 +697,7 @@ function saveHistory(h) {
   atomicWriteFileSync(DAILY_FILE, JSON.stringify(dailyStats));
 }
 
-// ─── Resumen diario (90 días) ─────────────────────────────────────
+// ─── Resumen diario ───────────────────────────────────────────────
 let dailyStats = {};
 const dayOf = ts => maintenance.dayKey(ts, maintenanceZone(loadConfig()));
 function loadDaily(current) {
@@ -710,7 +713,7 @@ function loadDaily(current) {
   // Al estrenarlo, lo que aún esté en el historial
   const zone = maintenanceZone(loadConfig()); // una vez, no por registro
   Object.entries(current).forEach(([id, entries]) => {
-    if (!store[id]) entries.forEach(e => daily.record(store, id, maintenance.dayKey(e.ts, zone), e.up));
+    if (!store[id]) entries.forEach(e => daily.record(store, id, maintenance.dayKey(e.ts, zone), e.up, e.responseTime));
   });
   return store;
 }
@@ -1129,6 +1132,7 @@ const ALERT_LABELS = {
   domain_warn: ['🟡', 'EL DOMINIO CADUCA'], domain_critical: ['🔴', 'EL DOMINIO CADUCA YA'],
   size_warn: ['🟠', 'COPIA MUY PEQUEÑA'],
   report: ['📊', 'RESUMEN SEMANAL'],
+  report_month: ['📊', 'RESUMEN MENSUAL'],
   update: ['⬆️', 'VERSIÓN NUEVA'],
   updated: ['✅', 'ACTUALIZADO'],
   update_fail: ['⚠️', 'SIN ACTUALIZAR'],
@@ -1147,6 +1151,7 @@ const NTFY_STYLE = {
   domain_critical: { max: 5, tags: 'rotating_light' },
   size_warn:    { max: 4, tags: 'warning' },
   report:       { max: 3, tags: 'bar_chart' },
+  report_month: { max: 3, tags: 'bar_chart' },
   update:       { max: 3, tags: 'arrow_up' },
   updated:      { max: 3, tags: 'white_check_mark' },
   update_fail:  { max: 4, tags: 'warning' },
@@ -1653,13 +1658,30 @@ function sendReport(cfg = loadConfig()) {
   notify(site, { up: true, detail: text }, 'report', { title: tn('📊 Resumen semanal'), body: text.split('\n').slice(1, 3).join(' · ') });
   return text;
 }
+// El del mes pasado; null si no hay datos de él
+function sendMonthlyReport(cfg = loadConfig()) {
+  const month = monthly.shift(dayOf(Date.now()).slice(0, 7), 1);
+  const report = monthlyReport(loadSites().sites, month);
+  if (report.month !== month || !report.services.length) return null;
+  const base = publicBase(cfg.publicUrl);
+  const text = weekly.monthText(report, { t: tn, locale: i18n.info(notifyLang()).locale, link: base ? `${base}/informe?month=${month}` : null });
+  const site = { id: 'report', name: tn('Tu mes'), url: cfg.publicUrl || require('os').hostname() };
+  notify(site, { up: true, detail: text }, 'report_month', { title: tn('📊 Resumen mensual'), body: text.split('\n').slice(1, 3).join(' · ') });
+  return text;
+}
 // Si a la hora elegida estaba apagado, sale en cuanto arranque ese mismo día
 function checkReport() {
   const cfg = loadConfig();
   const r = cfg.report || {};
-  if (!r.enabled) return;
   const now = Date.now(), today = dayOf(now);
   const clock = maintenance.wallClock(now, maintenanceZone(cfg));
+  // El mensual sale el día 1; si estaba apagado, el 2 o el 3
+  const month = today.slice(0, 7);
+  if (r.monthly && Number(today.slice(8)) <= 3 && clock.hour >= Number(r.hour ?? 9) && loadState().lastMonthly !== month) {
+    saveState({ lastMonthly: month });
+    sendMonthlyReport(cfg);
+  }
+  if (!r.enabled) return;
   if (clock.weekday !== Number(r.day) || clock.hour < Number(r.hour) || loadState().lastReport === today) return;
   saveState({ lastReport: today });
   sendReport(cfg);
@@ -2228,6 +2250,13 @@ function publicAddress(site, show) {
   } catch { return null; }
 }
 
+function upcomingMaintenance(sites, zone, now = Date.now()) {
+  return sites.flatMap(s =>
+    // Solo la próxima de cada servicio: una ventana diaria no repite la línea
+    maintenance.occurrences(s.maintenanceWindows, zone, now).slice(0, 1).map(o => ({ site: s.name, ...o }))
+  ).sort((a, b) => a.start - b.start).slice(0, 20);
+}
+
 app.get('/api/status/public', (req, res) => {
   const tag = req.query.tag || null;
   const { sites } = loadSites();
@@ -2270,11 +2299,7 @@ app.get('/api/status/public', (req, res) => {
   });
   // Mantenimientos en curso o en las próximas 48 h, como instantes: cada
   // visitante los ve en su hora
-  const zone = maintenanceZone(cfg), now = Date.now();
-  const maintenances = sites.filter(s => s.public !== false && !s.paused).flatMap(s =>
-    // Solo la próxima de cada servicio: una ventana diaria no repite la línea
-    maintenance.occurrences(s.maintenanceWindows, zone, now).slice(0, 1).map(o => ({ site: s.name, ...o }))
-  ).sort((a, b) => a.start - b.start).slice(0, 20);
+  const maintenances = upcomingMaintenance(sites.filter(s => s.public !== false && !s.paused), maintenanceZone(cfg));
   // Available tags for filter UI (sin las de sitios ocultos)
   const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
   res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances, today,
@@ -2501,7 +2526,10 @@ app.post('/api/report/send', (req, res) => {
   const cfg = loadConfig();
   const devices = push ? push.getSubscriptionCount() : 0;
   if (!resolveWebhook(cfg, {}) && !cfg.smtp?.enabled && !devices) return res.status(400).json({ error: 'Activa primero un webhook, el correo o las notificaciones del navegador' });
-  res.json({ ok: true, text: sendReport(cfg) });
+  if (req.body?.monthly !== true) return res.json({ ok: true, text: sendReport(cfg) });
+  const text = sendMonthlyReport(cfg);
+  if (!text) return res.status(400).json({ error: 'Todavía no hay datos del mes pasado' });
+  res.json({ ok: true, text });
 });
 app.get('/api/watchdog', (req, res) => res.json({ last: watchdogLast }));
 app.post('/api/watchdog/test', async (req, res) => {
@@ -4101,6 +4129,128 @@ app.post('/api/mail/test', requireAuth, async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+// ─── Informes mensuales y páginas por cliente ─────────────────────
+const CLIENTS_FILE = path.join(DATA_DIR, 'clients.json');
+const validClient = c => c && typeof c.id === 'string' && typeof c.slug === 'string' && Array.isArray(c.services) && Array.isArray(c.tags);
+let clients = [];
+try { clients = JSON.parse(fs.readFileSync(CLIENTS_FILE, 'utf8')).filter(validClient); }
+catch (e) {
+  if (e.code !== 'ENOENT') {
+    console.error(`[data] clients.json unreadable (${e.message}); recovering`);
+    preserveCorrupt(CLIENTS_FILE);
+    clients = (recoverFromBackup('clients.json')?.data || []).filter(validClient);
+  }
+}
+const saveClients = () => atomicWriteFileSync(CLIENTS_FILE, JSON.stringify(clients));
+
+// Sin mes pedido (o sin datos de él), el último cerrado; si no lo hay, el actual
+function monthlyReport(sites, month) {
+  const now = Date.now();
+  const current = dayOf(now).slice(0, 7);
+  const available = monthly.months(dailyStats, sites.map(s => s.id), current);
+  const chosen = available.includes(month) ? month : available.find(m => m < current) || current;
+  const report = monthly.build({
+    month: chosen, zone: maintenanceZone(loadConfig()), daily: dailyStats, incidents, now,
+    sites: sites.map(s => ({ id: s.id, name: s.name, kind: siteKind(s) })),
+  });
+  const names = new Map(sites.map(s => [s.id, s.name]));
+  report.notices = announcements.visible(notices, names, { now, from: report.from, to: report.to }).reverse()
+    .map(a => ({ kind: a.kind, title: a.title, start: a.start, end: a.end, services: a.services }));
+  report.months = available;
+  return report;
+}
+
+// Lo que se enseña de la marca; nunca la clave ni qué servicios tiene dentro
+const brandOf = c => ({ name: c.name, logo: c.logo, accent: c.accent, theme: c.theme, intro: c.intro, website: c.website, credit: c.credit });
+const ownBrand = () => ({ name: loadConfig().statusPage?.title || '', logo: '', accent: '', theme: 'light', intro: '', website: '', credit: true });
+
+// La misma respuesta si no existe o si la clave no vale: no se sabe qué clientes hay
+function clientFor(req, res) {
+  const client = clients.find(c => c.slug === req.params.slug);
+  res.setHeader('Cache-Control', 'no-store');
+  if (client && clientPages.allows(client, req.query.k)) return client;
+  res.status(404).json({ error: 'No encontrado' });
+  return null;
+}
+
+app.get('/api/client/:slug', (req, res) => {
+  const client = clientFor(req, res);
+  if (!client) return;
+  const sites = clientPages.sitesOf(client, loadSites().sites).filter(s => !s.paused);
+  const rows = new Map(integrationRows().map(r => [r.id, r]));
+  const names = new Map(sites.map(s => [s.id, s.name]));
+  const today = dayOf(Date.now());
+  res.json({
+    brand: brandOf(client), today, checkedAt: Date.now(),
+    services: sites.map(s => {
+      const r = rows.get(s.id);
+      return {
+        name: s.name, kind: r.kind, state: r.state, uptime24h: r.uptime24h,
+        responseTime: r.kind === 'task' ? null : publicStats(s.id)?.mean ?? null,
+        days: daily.lastDays(dailyStats, s.id, today),
+      };
+    }),
+    incidents: incidentLog.visible(incidents, names),
+    announcements: announcements.visible(notices, names),
+    maintenances: upcomingMaintenance(sites, maintenanceZone(loadConfig())),
+  });
+});
+app.get('/api/client/:slug/report', (req, res) => {
+  const client = clientFor(req, res);
+  if (!client) return;
+  res.json({ brand: brandOf(client), report: monthlyReport(clientPages.sitesOf(client, loadSites().sites), req.query.month) });
+});
+
+app.get('/api/report/monthly', (req, res) => {
+  const client = req.query.client ? clients.find(c => c.id === req.query.client) : null;
+  if (req.query.client && !client) return res.status(404).json({ error: 'Ese cliente ya no existe' });
+  const all = loadSites().sites;
+  res.json({ brand: client ? brandOf(client) : ownBrand(), report: monthlyReport(client ? clientPages.sitesOf(client, all) : all, req.query.month) });
+});
+
+const findClient = (req, res) => {
+  const item = clients.find(c => c.id === req.params.id);
+  if (!item) res.status(404).json({ error: 'Ese cliente ya no existe' });
+  return item;
+};
+function storeClient(req, res, previous) {
+  const { item, error } = clientPages.clean(req.body, loadSites().sites.map(s => s.id), clients, previous);
+  if (error) return res.status(400).json({ error });
+  if (previous) clients[clients.indexOf(previous)] = item; else clients.push(item);
+  saveClients();
+  res.json(item);
+}
+app.get('/api/clients', (req, res) => res.json({ list: clients, base: publicBase(loadConfig().publicUrl) }));
+app.post('/api/clients', (req, res) => storeClient(req, res, null));
+app.put('/api/clients/:id', (req, res) => {
+  const item = findClient(req, res);
+  if (item) storeClient(req, res, item);
+});
+// Enlace nuevo: el anterior deja de funcionar
+app.post('/api/clients/:id/key', (req, res) => {
+  const item = findClient(req, res);
+  if (!item) return;
+  item.key = clientPages.newKey();
+  saveClients();
+  res.json(item);
+});
+app.delete('/api/clients/:id', (req, res) => {
+  const item = findClient(req, res);
+  if (!item) return;
+  clients.splice(clients.indexOf(item), 1);
+  saveClients();
+  res.json({ ok: true });
+});
+
+// El enlace lleva la clave: que no viaje como referente a otros sitios ni se indexe
+const privatePage = file => (req, res) => {
+  res.set({ 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
+  res.sendFile(path.join(__dirname, '../public', file));
+};
+app.get('/cliente/:slug', privatePage('client.html'));
+app.get('/cliente/:slug/informe', privatePage('report.html'));
+app.get('/informe', privatePage('report.html'));
 
 // Serve public status page
 // ─── Page routes ──────────────────────────────────────────────────

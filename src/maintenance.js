@@ -83,4 +83,4 @@ function occurrences(windows, timeZone, now = Date.now(), horizon = 2 * DAY) {
 const isActive = (windows, timeZone, now = Date.now()) =>
   occurrences(windows, timeZone, now, 1).some(o => o.start <= now);
 
-module.exports = { wallClock, dayKey, occurrences, isActive, isZone, zoneOr, serverZone };
+module.exports = { toEpoch, wallClock, dayKey, occurrences, isActive, isZone, zoneOr, serverZone };

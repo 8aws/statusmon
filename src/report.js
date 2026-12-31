@@ -52,4 +52,28 @@ function build({ sites, daily, status, today, warnDays = 30, t = fill, locale = 
   return lines.join('\n').slice(0, 1800); // Discord admite 2000
 }
 
-module.exports = { build, week };
+const span = ms => {
+  const m = Math.max(1, Math.round(ms / 60000));
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`;
+};
+
+// El mensual, a partir del informe ya calculado (monthly.js)
+function monthText(report, { t = fill, locale = 'es', link = null } = {}) {
+  const pct = v => `${v.toLocaleString(locale, { maximumFractionDigits: 2 })} %`;
+  const plural = (n, one, many) => `${n} ${t(n === 1 ? one : many)}`;
+  const name = new Date(`${report.month}-15T00:00:00Z`).toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const lines = [t('Informe de {0}', name)];
+  const { uptime, incidents, downMs } = report.overall;
+  lines.push(`${plural(report.services.length, 'servicio', 'servicios')}${uptime === null ? '' : ` · ${t('disponibilidad media {0}', pct(uptime))}`}`);
+  lines.push(incidents ? `${plural(incidents, 'incidencia', 'incidencias')} · ${t('tiempo caído: {0}', span(downMs))}` : t('Ninguna incidencia.'));
+  const failed = report.services.filter(s => s.uptime !== null && s.uptime < 100).sort((a, b) => a.uptime - b.uptime);
+  if (failed.length) {
+    lines.push('');
+    failed.slice(0, MAX_LINES).forEach(s => lines.push(`• ${s.name}: ${pct(s.uptime)}`));
+    if (failed.length > MAX_LINES) lines.push(`• ${t('…y {0} más', failed.length - MAX_LINES)}`);
+  }
+  const body = lines.join('\n').slice(0, 1600);
+  return link ? `${body}\n\n${t('Informe completo: {0}', link)}` : body;
+}
+
+module.exports = { build, week, monthText };

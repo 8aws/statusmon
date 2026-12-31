@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Informe mensual</title>
+<style>
+:root{--line:#e2e5ec;--text:#171a22;--muted:#61687a;--up:#00875a;--down:#d11f45;--warn:#c98200;--accent:#4c44d4}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#eceef3;color:var(--text);font:13px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+.bar{max-width:820px;margin:0 auto;padding:14px 20px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bar select,.bar button,.bar a{font:inherit;color:var(--text);background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 12px;text-decoration:none;cursor:pointer}
+.bar .grow{flex:1}
+.sheet{max-width:820px;margin:0 auto 40px;background:#fff;padding:36px 40px;border-top:5px solid var(--accent);box-shadow:0 2px 14px rgba(0,0,0,.08)}
+header{display:flex;justify-content:space-between;gap:20px;align-items:center;flex-wrap:wrap;margin-bottom:24px}
+header img{max-height:54px;max-width:200px;object-fit:contain}
+h1{font-size:22px}
+h1::first-letter{text-transform:uppercase}
+.sub{color:var(--muted)}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--accent);margin:28px 0 10px;break-after:avoid}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.cards div{border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
+.cards b{display:block;font-size:22px}
+.cards span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.service{border-bottom:1px solid var(--line);padding:12px 0;break-inside:avoid}
+.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.name{font-weight:700;overflow-wrap:anywhere}
+.figures{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted)}
+.figures b{color:var(--text)}
+.days{display:flex;gap:2px;height:14px;margin-top:8px}
+.day{flex:1;border-radius:2px;background:var(--up)}
+.day.some{background:var(--warn)}.day.bad{background:var(--down)}.day.none{background:var(--line)}
+.item{padding:8px 0;border-bottom:1px solid var(--line);break-inside:avoid;overflow-wrap:anywhere}
+.note{color:var(--muted);white-space:pre-line}
+.foot{margin-top:28px;font-size:11px;color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:40px}
+@media(max-width:600px){.sheet{padding:22px 18px}.cards{grid-template-columns:repeat(2,1fr)}}
+@media print{
+  @page{margin:14mm}
+  body{background:#fff}
+  .bar{display:none}
+  .sheet{box-shadow:none;margin:0;padding:0;max-width:none;border-top:0}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div class="bar">
+  <a id="back" href="/admin">← <span>Volver</span></a>
+  <span class="grow"></span>
+  <select id="client" aria-label="Cliente" hidden></select>
+  <select id="month" aria-label="Mes"></select>
+  <button type="button" onclick="window.print()">Imprimir o guardar en PDF</button>
+</div>
+<main class="sheet" id="sheet"><div class="empty">Cargando…</div></main>
+<script src="/lang.js"></script>
+<script src="/i18n.js"></script>
+<script>
+// Con /cliente/… se entra con el enlace del cliente; con /informe, con sesión
+const parts = location.pathname.split('/');
+const slug = parts[1] === 'cliente' ? parts[2] : null;
+const params = new URLSearchParams(location.search);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const token = localStorage.getItem('sm_token');
+const headers = !slug && token ? { Authorization: 'Bearer ' + token } : {};
+const date = (ts, extra) => new Date(ts).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short', ...extra });
+const when = ts => new Date(ts).toLocaleString(I18N.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const monthName = m => new Date(m + '-15T00:00:00Z').toLocaleDateString(I18N.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const pct = v => v == null ? '–' : `${v.toLocaleString(I18N.locale, { maximumFractionDigits: 2 })} %`;
+const span = ms => { if (!ms) return '0 min'; const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`; };
+const sheet = document.getElementById('sheet');
+
+document.getElementById('back').href = slug ? `/cliente/${encodeURIComponent(slug)}${params.get('k') ? '?k=' + encodeURIComponent(params.get('k')) : ''}` : '/admin';
+
+function render({ brand, report: r }) {
+  if (/^#[0-9a-f]{6}$/i.test(brand.accent)) document.documentElement.style.setProperty('--accent', brand.accent);
+  const name = brand.name || _t('Estado de los servicios');
+  const title = _t('Informe de {0}', monthName(r.month));
+  document.title = `${name} · ${title}`; // es el nombre que propone al guardar en PDF
+  document.getElementById('month').innerHTML = r.months.map(m => `<option value="${m}" ${m === r.month ? 'selected' : ''}>${esc(monthName(m))}</option>`).join('');
+  const notes = [
+    r.partial ? _t('El mes aún no ha terminado.') : '',
+    r.since ? _t('Los datos empiezan el {0}.', date(Date.parse(r.since + 'T12:00:00Z'), { month: 'long' })) : '',
+  ].filter(Boolean).join(' ');
+  sheet.innerHTML = `
+    <header>
+      <div><h1>${esc(title)}</h1><div class="sub">${esc(name)}</div>${notes ? `<div class="sub">${esc(notes)}</div>` : ''}</div>
+      ${brand.logo ? `<img src="${esc(brand.logo)}" alt="">` : ''}
+    </header>
+    ${r.services.length ? `
+    <div class="cards">
+      <div><b>${pct(r.overall.uptime)}</b><span>${_t('Disponibilidad')}</span></div>
+      <div><b>${r.overall.incidents}</b><span>${_t('Incidencias')}</span></div>
+      <div><b>${span(r.overall.downMs)}</b><span>${_t('Tiempo caído')}</span></div>
+      <div><b>${r.services.length}</b><span>${_t('Servicios')}</span></div>
+    </div>
+    <h2>${_t('Por servicio')}</h2>
+    ${r.services.map(s => `
+      <div class="service">
+        <div class="row">
+          <span class="name">${esc(s.name)}</span>
+          <span class="figures">
+            <span><b>${pct(s.uptime)}</b> ${_t('disponible')}</span>
+            <span><b>${s.badDays}</b> ${s.badDays === 1 ? _t('día con fallos') : _t('días con fallos')}</span>
+            <span><b>${s.incidents}</b> ${s.incidents === 1 ? _t('incidencia') : _t('incidencias')}${s.downMs ? ` (${span(s.downMs)})` : ''}</span>
+            ${s.responseTime == null ? '' : `<span><b>${s.responseTime} ms</b> ${_t('de media')}</span>`}
+          </span>
+        </div>
+        <div class="days">${s.days.map((v, i) => `<div class="day ${v == null ? 'none' : v === 100 ? '' : v >= 95 ? 'some' : 'bad'}" title="${i + 1}: ${v == null ? _t('sin datos') : pct(v)}"></div>`).join('')}</div>
+      </div>`).join('')}
+    <h2>${_t('Incidencias')}</h2>
+    ${r.incidents.length ? r.incidents.map(i => `
+      <div class="item">
+        <div class="row"><b>${esc(i.name)}</b><span>${when(i.start)} – ${i.end ? when(i.end) : _t('sigue')}</span></div>
+        ${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
+      </div>`).join('') : `<div class="item">${_t('Ninguna incidencia.')}</div>`}` : `<div class="empty">${_t('No hay datos de este mes.')}</div>`}
+    ${r.notices.length ? `<h2>${_t('Avisos y mantenimientos')}</h2>${r.notices.map(a => `
+      <div class="item"><div class="row"><b>${esc(a.title)}</b><span>${a.end ? `${when(a.start)} – ${when(a.end)}` : when(a.start)}</span></div>${a.services.length ? `<div class="note">${a.services.map(esc).join(', ')}</div>` : ''}</div>`).join('')}` : ''}
+    <p class="foot">${_t('La disponibilidad es el porcentaje de comprobaciones correctas. El tiempo caído suma las incidencias; no se abren durante un mantenimiento.')}</p>
+    <p class="foot">${_t('Generado el {0}', date(Date.now(), { year: 'numeric' }))}${brand.credit ? ' · StatusMon' : ''}</p>`;
+}
+
+function fail(message) { sheet.innerHTML = `<div class="empty">${message}</div>`; }
+
+async function load() {
+  const query = new URLSearchParams();
+  for (const name of slug ? ['k', 'month'] : ['client', 'month']) if (params.get(name)) query.set(name, params.get(name));
+  try {
+    const res = await fetch(`${slug ? `/api/client/${encodeURIComponent(slug)}/report` : '/api/report/monthly'}?${query}`, { headers, cache: 'no-store' });
+    if (res.status === 401) return fail(`${_t('Para ver el informe hay que entrar.')} <a href="/status?login=1">${_t('Entrar al panel')}</a>`);
+    if (res.status === 404) return fail(_t('Este enlace no es válido o ya no existe.'));
+    if (!res.ok) throw new Error();
+    render(await res.json());
+  } catch { fail(_t('Error al cargar datos')); }
+}
+
+async function loadClients() {
+  if (slug) return;
+  try {
+    const res = await fetch('/api/clients', { headers });
+    const { list } = await res.json();
+    if (!list?.length) return;
+    const select = document.getElementById('client');
+    select.add(new Option(_t('Todos los servicios'), ''));
+    for (const c of list) select.add(new Option(c.name, c.id, false, c.id === params.get('client')));
+    select.hidden = false;
+  } catch {}
+}
+
+for (const id of ['client', 'month']) document.getElementById(id).addEventListener('change', e => {
+  if (e.target.value) params.set(id, e.target.value); else params.delete(id);
+  history.replaceState(null, '', `${location.pathname}?${params}`);
+  load();
+});
+loadClients().then(load);
+</script>
+</body>
+</html>

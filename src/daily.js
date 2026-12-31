@@ -1,8 +1,10 @@
 // ─── Resumen por día ──────────────────────────────────────────────
-// { sitio: { 'AAAA-MM-DD': [correctas, total] } }. El historial completo solo
-// guarda unos días; esto permite enseñar 90 sin que pese.
+// { sitio: { 'AAAA-MM-DD': [correctas, total, suma de ms, respuestas con tiempo] } }.
+// El historial completo solo guarda unos días; esto permite enseñar 90 y sacar
+// informes de meses pasados sin que pese.
 
-const DAYS = 90;
+const DAYS = 90;  // los que enseña la página
+const KEEP = 400; // los que se guardan, para los informes mensuales
 const DAY = 86400000;
 
 // Fecha de hace `back` días respecto a la fecha dada
@@ -11,18 +13,20 @@ const shift = (key, back) => new Date(Date.parse(`${key}T00:00:00Z`) - back * DA
 function bucket(store, id, day) {
   const site = store[id] || (store[id] = {});
   if (!site[day]) {
-    const oldest = shift(day, DAYS - 1);
+    const oldest = shift(day, KEEP - 1);
     Object.keys(site).filter(k => k < oldest).forEach(k => delete site[k]);
     site[day] = [0, 0];
   }
   return site[day];
 }
 
-function record(store, id, day, up) {
+// ms: tiempo de respuesta, si lo hay; solo cuenta el de las correctas
+function record(store, id, day, up, ms) {
   if (up !== true && up !== false) return; // aún sin resultado
   const b = bucket(store, id, day);
   if (up) b[0]++;
   b[1]++;
+  if (up && Number.isFinite(ms)) { b[2] = (b[2] || 0) + Math.round(ms); b[3] = (b[3] || 0) + 1; }
 }
 
 // Una tarea caída no deja registros nuevos cada día: así el día no queda en blanco
@@ -42,4 +46,4 @@ function lastDays(store, id, today) {
   });
 }
 
-module.exports = { DAYS, record, markDown, lastDays };
+module.exports = { DAYS, KEEP, record, markDown, lastDays };

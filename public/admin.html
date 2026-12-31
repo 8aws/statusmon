@@ -327,6 +327,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 .restart-msg{font-family:var(--sans);font-size:14px;color:var(--muted);text-align:center}
 .settings-tabs{display:flex;gap:4px;margin-bottom:16px;background:var(--faint);padding:3px;border-radius:8px}
 .settings-tab{flex:1;padding:6px;border-radius:6px;border:none;background:none;font-family:var(--mono);font-size:12px;color:var(--muted);cursor:pointer;transition:.15s;text-align:center}
+@media(min-width:600px){.settings-main-tabs .settings-tab{font-size:11px;padding:6px 3px}}
 .settings-tab.active{background:var(--s1);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.1)}
 .tab-panel{display:none}.tab-panel.active{display:block}
 
@@ -777,13 +778,14 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 <div class="settings-overlay" id="settingsOverlay">
   <div class="settings-panel" onclick="event.stopPropagation()">
     <h2>Ajustes <button onclick="closeSettings()">×</button></h2>
-    <div class="settings-tabs" style="flex-wrap:wrap">
+    <div class="settings-tabs settings-main-tabs" style="flex-wrap:wrap">
       <button class="settings-tab active" onclick="switchTab('nas')">Servidor</button>
       <button class="settings-tab" onclick="switchTab('notif')">Notificaciones</button>
       <button class="settings-tab" onclick="switchTab('datos')">Datos</button>
       <button class="settings-tab" onclick="switchTab('sistema')">Sistema</button>
       <button class="settings-tab" onclick="switchTab('red')">Red</button>
       <button class="settings-tab" onclick="switchTab('status-page')">Apariencia</button>
+      <button class="settings-tab" onclick="switchTab('clients')">Informes</button>
     </div>
 
     <!-- NAS -->
@@ -905,7 +907,7 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         </div>
       </div>
       <div class="settings-section">
-        <div class="settings-section-title">Resumen semanal</div>
+        <div class="settings-section-title">Resúmenes</div>
         <div class="setting-row">
           <div><div class="setting-label">Enviar un resumen</div><div class="setting-sub">Disponibilidad de la semana y lo que caduca pronto</div></div>
           <label class="toggle"><input type="checkbox" id="cfg-report-enabled" onchange="toggleCollapse('report-body',this.checked)"><span class="toggle-slider"></span></label>
@@ -914,6 +916,11 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           <div class="setting-row"><label for="cfg-report-day"><div class="setting-label">Cuándo</div></label><div style="display:flex;gap:6px"><select class="setting-input" id="cfg-report-day" style="width:120px;text-align:left"><option value="1">Lunes</option><option value="2">Martes</option><option value="3">Miércoles</option><option value="4">Jueves</option><option value="5">Viernes</option><option value="6">Sábado</option><option value="0">Domingo</option></select><select class="setting-input" id="cfg-report-hour" style="width:84px;text-align:left" aria-label="Hora"></select></div></div>
         </div>
         <button type="button" class="btn btn-sm" onclick="sendReportNow()"><i class="ti ti-send"></i> Enviar uno ahora</button>
+        <div class="setting-row" style="margin-top:10px">
+          <div><div class="setting-label">Resumen del mes</div><div class="setting-sub">El día 1, cómo fue el mes anterior</div></div>
+          <label class="toggle"><input type="checkbox" id="cfg-report-monthly"><span class="toggle-slider"></span></label>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="sendReportNow(true)"><i class="ti ti-send"></i> Enviar el del mes pasado</button>
       </div>
       <div class="settings-section">
         <div class="settings-section-title">Quién vigila a StatusMon</div>
@@ -1445,6 +1452,44 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 
     </div>
 
+    <div class="tab-panel" id="tab-clients">
+      <div class="settings-section">
+        <div class="settings-section-title">Informe mensual</div>
+        <div class="setting-sub" style="margin-bottom:8px">Disponibilidad, incidencias y tiempo caído de cada mes. Se puede imprimir o guardar en PDF.</div>
+        <button type="button" class="btn-sm" onclick="window.open('/informe','_blank')">Ver el informe de todos los servicios</button>
+      </div>
+      <div class="settings-section">
+        <div class="settings-section-title">Páginas por cliente</div>
+        <div class="setting-sub" style="margin-bottom:8px">Cada cliente ve su página de estado y su informe, con su logotipo y solo con sus servicios, aunque estén ocultos en la página general.</div>
+        <div id="client-list"></div>
+        <button type="button" class="btn-sm" id="client-new" onclick="editClient()">Nuevo cliente</button>
+        <div id="client-form" style="display:none;margin-top:10px;border:1px solid var(--border);border-radius:8px;padding:12px">
+          <div class="field"><label for="cl-name">Nombre</label><input class="setting-input full" id="cl-name" maxlength="80"></div>
+          <div class="field"><label for="cl-slug">Dirección (vacía: a partir del nombre)</label><input class="setting-input full" id="cl-slug" maxlength="40" placeholder="acme"></div>
+          <div class="field"><label>Servicios</label><div id="cl-services" style="max-height:130px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px 14px"></div></div>
+          <div class="field" id="cl-tags-field"><label>Y todos los de estas etiquetas</label><div id="cl-tags" style="display:flex;flex-wrap:wrap;gap:4px 14px"></div></div>
+          <div class="field"><label for="cl-logo">Logotipo (hasta 256 KB)</label><input type="file" id="cl-logo" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" onchange="pickLogo(this)">
+            <div id="cl-logo-preview" style="display:none;margin-top:6px;gap:10px;align-items:center"><img alt="" style="max-height:40px;max-width:160px"><button type="button" class="btn-sm" onclick="setLogo('')">Quitar</button></div></div>
+          <div class="setting-row"><label for="cl-accent"><div class="setting-label">Color</div></label><input type="color" id="cl-accent" style="width:36px;height:28px;border:1px solid var(--border2);border-radius:5px;cursor:pointer;padding:2px;background:transparent"></div>
+          <div class="setting-row"><label for="cl-theme"><div class="setting-label">Fondo de su página</div></label><select class="setting-input" id="cl-theme" style="width:120px;text-align:left"><option value="dark">Oscuro</option><option value="light">Claro</option></select></div>
+          <div class="field"><label for="cl-intro">Texto de bienvenida (opcional)</label><textarea class="setting-input full" id="cl-intro" rows="2" maxlength="500"></textarea></div>
+          <div class="field"><label for="cl-website">Su web (opcional)</label><input class="setting-input full" type="url" id="cl-website" maxlength="200" placeholder="https://…"></div>
+          <div class="setting-row">
+            <div><div class="setting-label">Solo con el enlace</div><div class="setting-sub">El enlace lleva una clave. Sin esto, basta con saber la dirección</div></div>
+            <label class="toggle"><input type="checkbox" id="cl-private"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-label">Mencionar StatusMon</div></div>
+            <label class="toggle"><input type="checkbox" id="cl-credit"><span class="toggle-slider"></span></label>
+          </div>
+          <div style="display:flex;gap:7px;justify-content:flex-end">
+            <button type="button" class="btn-cancel" onclick="closeClientForm()">Cancelar</button>
+            <button type="button" class="btn-sm active" onclick="saveClient()">Guardar cliente</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <button class="settings-save" id="btn-save-settings" onclick="saveSettings()">Guardar ajustes</button>
   </div>
 </div>
@@ -1777,13 +1822,14 @@ function applyNasVisibility(){
 }
 
 function switchTab(name){
-  document.querySelectorAll('.settings-tab').forEach((t,i)=>{const tabs=['nas','notif','datos','sistema','red','status-page'];t.classList.toggle('active',tabs[i]===name);});
+  document.querySelectorAll('.settings-tab').forEach((t,i)=>{const tabs=['nas','notif','datos','sistema','red','status-page','clients'];t.classList.toggle('active',tabs[i]===name);});
   document.querySelectorAll('#settingsOverlay .tab-panel').forEach(p=>p.classList.remove('active'));
   document.getElementById('tab-'+name).classList.add('active');
   if(name==='sistema'||name==='datos')loadSistemaTab();
   if(name==='datos')loadCosmosStatus();
   if(name==='red')loadRedTab();
   if(name==='status-page')loadStatusPageTab();
+  if(name==='clients')loadClientsTab();
 }
 
 async function openSettings(){
@@ -1823,6 +1869,7 @@ async function openSettings(){
   const rep={enabled:false,day:1,hour:9,...serverCfg.report};
   document.getElementById('cfg-report-hour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
   document.getElementById('cfg-report-enabled').checked=rep.enabled;
+  document.getElementById('cfg-report-monthly').checked=rep.monthly===true;
   toggleCollapse('report-body',rep.enabled);
   document.getElementById('cfg-report-day').value=rep.day;
   document.getElementById('cfg-report-hour').value=rep.hour;
@@ -2171,8 +2218,8 @@ function updateWhTypeFields(){
 }
 document.getElementById('cfg-wh-type').addEventListener('change',updateWhTypeFields);
 
-async function sendReportNow(){
-  const res=await apiFetch('/api/report/send',{method:'POST',headers:authHeaders()});
+async function sendReportNow(monthly){
+  const res=await apiFetch('/api/report/send',{method:'POST',headers:authHeaders(),body:JSON.stringify({monthly:monthly===true})});
   const d=await res.json().catch(()=>({}));
   showToast(res.ok?_t('✓ Resumen enviado'):d.error||_t('No se pudo enviar'),res.ok?'ok':'error',4000);
 }
@@ -2210,7 +2257,7 @@ async function saveSettings(){
     autoUpdate:document.getElementById('cfg-auto-update').checked,
     autoUpdateHour:Number(document.getElementById('cfg-auto-update-hour').value),
     alertAfterChecks:parseInt(document.getElementById('cfg-alertChecks').value)||2,
-    report:{enabled:document.getElementById('cfg-report-enabled').checked,day:Number(document.getElementById('cfg-report-day').value),hour:Number(document.getElementById('cfg-report-hour').value)},
+    report:{enabled:document.getElementById('cfg-report-enabled').checked,monthly:document.getElementById('cfg-report-monthly').checked,day:Number(document.getElementById('cfg-report-day').value),hour:Number(document.getElementById('cfg-report-hour').value)},
     watchdog:{url:document.getElementById('cfg-watchdog-url').value.trim(),minutes:parseInt(document.getElementById('cfg-watchdog-min').value)||5},
     hostAlerts:{enabled:document.getElementById('cfg-host-enabled').checked,...Object.fromEntries(['disk','ram','cpu','minutes'].map(k=>[k,parseInt(document.getElementById('cfg-host-'+k).value)||0]))},
     webhook:{enabled:document.getElementById('cfg-wh-enabled').checked,type:document.getElementById('cfg-wh-type').value,url:document.getElementById('cfg-wh-url').value,telegramChatId:document.getElementById('cfg-tg-chatid').value,ntfyPriority:parseInt(document.getElementById('cfg-ntfy-priority').value)||5,ntfyActions:document.getElementById('cfg-ntfy-actions').checked},
@@ -2429,7 +2476,7 @@ function editNotice(id){
   document.getElementById('nt-start').value=localInput(a?a.start:Date.now());
   document.getElementById('nt-end').value=localInput(a?a.end:null);
   document.getElementById('nt-notify').checked=false;
-  document.getElementById('nt-services').innerHTML=sites.map(s=>`<label style="display:flex;gap:5px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)"><input type="checkbox" value="${esc(s.id)}" ${a&&a.services.includes(s.id)?'checked':''}> <span>${esc(s.name)}</span></label>`).join('');
+  document.getElementById('nt-services').innerHTML=sites.map(s=>`<label style="display:flex;gap:5px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)"><input type="checkbox" style="width:auto;margin:0" value="${esc(s.id)}" ${a&&a.services.includes(s.id)?'checked':''}> <span>${esc(s.name)}</span></label>`).join('');
   document.getElementById('notice-form').style.display='block';
   document.getElementById('notice-new').style.display='none';
   document.getElementById('nt-title').focus();
@@ -2479,6 +2526,99 @@ async function deleteNotice(id){
   const a=_notices.find(n=>n.id===id);
   if(!a||!confirm(_t('¿Borrar el aviso «{0}»? Desaparece también de la página pública.',a.title)))return;
   await noticeCall('/api/announcements/'+id,'DELETE');
+}
+
+// ─── Páginas por cliente ──────────────────────────────────────────
+let _clients=[],_clientBase=null,_clientEdit=null,_clientLogo='';
+const clientLink=c=>`${_clientBase||location.origin}/cliente/${c.slug}${c.private?'?k='+c.key:''}`;
+async function loadClientsTab(){
+  closeClientForm();
+  try{
+    const d=await (await apiFetch('/api/clients')).json();
+    _clients=d.list||[];_clientBase=d.base;
+    renderClientList();
+  }catch{}
+}
+function renderClientList(){
+  document.getElementById('client-list').innerHTML=_clients.map(c=>`
+    <div style="padding:8px 0;border-bottom:1px solid var(--faint)">
+      <div class="setting-label" style="overflow-wrap:anywhere">${esc(c.name)}</div>
+      <div class="setting-sub">/cliente/${esc(c.slug)} · ${c.private?_t('solo con el enlace'):_t('abierta')}</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">
+        <button type="button" class="btn-sm" onclick="editClient('${c.id}')">${_t('Editar')}</button>
+        <button type="button" class="btn-sm" onclick="copyClientLink('${c.id}')">${_t('Copiar enlace')}</button>
+        <button type="button" class="btn-sm" onclick="window.open('/cliente/${esc(c.slug)}${c.private?'?k='+esc(c.key):''}','_blank','noreferrer')">${_t('Abrir')}</button>
+        <button type="button" class="btn-sm" onclick="window.open('/informe?client=${esc(c.id)}','_blank')">${_t('Informe')}</button>
+        ${c.private?`<button type="button" class="btn-sm" onclick="renewClientKey('${c.id}')">${_t('Enlace nuevo')}</button>`:''}
+        <button type="button" class="btn-sm" onclick="deleteClient('${c.id}')">${_t('Borrar')}</button>
+      </div>
+    </div>`).join('');
+}
+const clientCheck=(value,label,on)=>`<label style="display:flex;gap:5px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)"><input type="checkbox" style="width:auto;margin:0" value="${esc(value)}" ${on?'checked':''}> <span>${esc(label)}</span></label>`;
+function editClient(id){
+  const c=_clients.find(x=>x.id===id)||null;
+  _clientEdit=c?c.id:null;
+  const val=(k,v)=>document.getElementById(k).value=v;
+  val('cl-name',c?c.name:'');val('cl-slug',c?c.slug:'');val('cl-intro',c?c.intro:'');val('cl-website',c?c.website:'');
+  val('cl-accent',c?.accent||'#6c63ff');val('cl-theme',c?c.theme:'dark');val('cl-logo','');
+  document.getElementById('cl-private').checked=c?c.private:true;
+  document.getElementById('cl-credit').checked=c?c.credit:true;
+  document.getElementById('cl-services').innerHTML=sites.map(s=>clientCheck(s.id,s.name,c&&c.services.includes(s.id))).join('');
+  const tags=[...new Set([...sites.flatMap(s=>s.tags||[]),...(c?c.tags:[])])];
+  document.getElementById('cl-tags-field').style.display=tags.length?'':'none';
+  document.getElementById('cl-tags').innerHTML=tags.map(t=>clientCheck(t,t,c&&c.tags.includes(t))).join('');
+  setLogo(c?c.logo:'');
+  document.getElementById('client-form').style.display='block';
+  document.getElementById('client-new').style.display='none';
+  document.getElementById('cl-name').focus();
+}
+function closeClientForm(){
+  _clientEdit=null;
+  document.getElementById('client-form').style.display='none';
+  document.getElementById('client-new').style.display='';
+}
+function setLogo(data){
+  _clientLogo=data;
+  const box=document.getElementById('cl-logo-preview');
+  box.style.display=data?'flex':'none';
+  if(data)box.querySelector('img').src=data;else document.getElementById('cl-logo').value='';
+}
+function pickLogo(input){
+  const file=input.files[0];if(!file)return;
+  if(file.size>256*1024){input.value='';return showToast(_t('El logotipo tiene que ser una imagen de menos de 256 KB'),'error',5000);}
+  const reader=new FileReader();
+  reader.onload=()=>setLogo(reader.result);
+  reader.readAsDataURL(file);
+}
+async function clientCall(url,method,body){
+  const r=await apiFetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const d=await r.json();
+  if(!r.ok){showToast(d.error||_t('No se ha podido'),'error',5000);return false;}
+  await loadClientsTab();
+  return true;
+}
+async function saveClient(){
+  const val=id=>document.getElementById(id).value;
+  const checked=id=>[...document.querySelectorAll(`#${id} input:checked`)].map(i=>i.value);
+  const body={name:val('cl-name'),slug:val('cl-slug'),services:checked('cl-services'),tags:checked('cl-tags'),logo:_clientLogo,
+    accent:val('cl-accent'),theme:val('cl-theme'),intro:val('cl-intro'),website:val('cl-website'),
+    private:document.getElementById('cl-private').checked,credit:document.getElementById('cl-credit').checked};
+  if(await clientCall('/api/clients'+(_clientEdit?'/'+_clientEdit:''),_clientEdit?'PUT':'POST',body))showToast(_t('✓ Cliente guardado'));
+}
+async function copyClientLink(id){
+  const link=clientLink(_clients.find(c=>c.id===id));
+  // Sin https no hay portapapeles: se enseña para copiarlo a mano
+  try{await navigator.clipboard.writeText(link);showToast(_t('✓ Enlace copiado'));}
+  catch{prompt(_t('Copia el enlace:'),link);}
+}
+async function renewClientKey(id){
+  if(!confirm(_t('¿Crear un enlace nuevo? El que tenga el cliente dejará de funcionar.')))return;
+  if(await clientCall(`/api/clients/${id}/key`,'POST'))showToast(_t('✓ Enlace nuevo creado'));
+}
+async function deleteClient(id){
+  const c=_clients.find(x=>x.id===id);
+  if(!c||!confirm(_t('¿Borrar el cliente «{0}»? Su enlace dejará de funcionar.',c.name)))return;
+  await clientCall('/api/clients/'+id,'DELETE');
 }
 
 function loadStatusPageTab(){
