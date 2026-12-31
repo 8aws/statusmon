@@ -26,6 +26,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Informe por correo a cada cliente**: a mano o automático el día 1, con el SMTP o relay ya configurado.
 - **Orden de la página pública** a tu gusto: arrastrando en Ajustes → Apariencia, con vista previa. También vale para el widget, y las caídas pueden seguir subiendo arriba. Por nombre de serie.
 - **Imagen al compartir**: el enlace de la página de estado sale con tu título y una imagen (compuesta con tus colores, o la tuya) en chats y redes.
+- **Mapa en vivo de la red** en `/network`: los nodos sobre un mapamundi, con las señales, altas y bajas según llegan. Sin mapas de terceros ni localizar a nadie por su IP.
 - **Claves de API** para que un despliegue abra y cierre su mantenimiento, y para que otra web dé de alta lo que quiere vigilar (y reciba su identificador o URL de ping). Cada clave tiene sus permisos y sus servicios; lo dado de alta nace oculto.
 - **Cronología de cada caída** en el panel: qué falló, a quién se avisó, qué avisos no llegaron y cuánto duró.
 - **Histórico a largo plazo**: lo de más de 400 días se archiva por años, comprimido y cifrado, sigue saliendo en los informes y se puede descargar.

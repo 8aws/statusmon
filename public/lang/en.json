@@ -1578,5 +1578,20 @@
  "Vista previa de la imagen al compartir": "Preview of the link image",
  "No se ha podido guardar la imagen al compartir": "The link preview image could not be saved",
  "En tiempo real": "In real time",
- "No se ha podido leer la imagen": "The image could not be read"
+ "No se ha podido leer la imagen": "The image could not be read",
+ "Mapa en vivo": "Live map",
+ "Mapa de la red": "Network map",
+ "Este nodo": "This node",
+ "Casi todo operativo": "Almost all operational",
+ "Con caídas": "With outages",
+ "Toca un nodo para ver sus datos": "Tap a node to see its details",
+ "De cada nodo solo se sabe el continente: dentro de él, su posición es orientativa. Los destellos son señales recibidas mientras miras.": "Only the continent of each node is known, so its position within it is approximate. The flashes are signals received while you watch.",
+ "Nodo {0}": "Node {0}",
+ "sitio": "site",
+ "{0}% operativos": "{0}% operational",
+ "visto {0}": "seen {0}",
+ "se ha unido": "joined",
+ "ha dado señales": "checked in",
+ "ha dejado de verse": "is no longer seen",
+ "{0} nodos han dado señales": "{0} nodes checked in"
 }

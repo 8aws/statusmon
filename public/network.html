@@ -54,7 +54,7 @@ nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0
 .hero-label{display:inline-flex;align-items:center;gap:7px;font-size:10px;color:var(--pulse);text-transform:uppercase;letter-spacing:.2em;margin-bottom:24px}
 .hero-label::before,.hero-label::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--pulse3))}
 .hero-label::after{background:linear-gradient(270deg,transparent,var(--pulse3))}
-.hero h1{font-family:var(--display);font-size:clamp(36px,7vw,72px);font-weight:800;color:var(--bright);line-height:.95;letter-spacing:-2px;margin-bottom:20px}
+.hero h1{font-family:var(--display);font-size:clamp(28px,8vw,72px);font-weight:800;color:var(--bright);line-height:.95;letter-spacing:-2px;margin-bottom:20px}
 .hero h1 em{font-style:normal;color:var(--pulse)}
 .hero-desc{font-size:13px;color:var(--fog);max-width:480px;margin:0 auto 40px;line-height:1.7}
 .live-indicator{display:inline-flex;align-items:center;gap:6px;font-size:10px;color:var(--fog);text-transform:uppercase;letter-spacing:.12em}
@@ -80,6 +80,29 @@ nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0
 
 .map-wrap{background:var(--ink1);border:1px solid var(--wire);border-radius:12px;padding:20px;position:relative;overflow:hidden}
 .map-wrap::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,rgba(77,124,255,.03),transparent 70%);pointer-events:none}
+#world{display:block;width:100%;height:auto;position:relative;overflow:visible}
+#world .land{stroke:var(--fog);stroke-width:4;stroke-linecap:round;opacity:.28;fill:none}
+#world .link{fill:none;stroke:var(--signal);stroke-width:1;stroke-dasharray:2 5;opacity:.45;vector-effect:non-scaling-stroke}
+#world .node{cursor:pointer;outline:none}
+#world .hit{fill:transparent}
+#world .dot{fill:var(--fog)}
+#world .ok .dot{fill:var(--pulse)}
+#world .some .dot{fill:#ffb830}
+#world .bad .dot{fill:#ff4d6d}
+#world .halo{fill:none;stroke:var(--signal);stroke-width:2;vector-effect:non-scaling-stroke}
+#world .node:is(.selected,:focus-visible) .dot{stroke:var(--bright);stroke-width:2;vector-effect:non-scaling-stroke}
+#world .ring{fill:none;stroke:var(--pulse);stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:none}
+#world .spark{fill:var(--bright);pointer-events:none}
+.map-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:14px;font-size:10px;color:var(--fog)}
+.map-legend span{display:inline-flex;align-items:center;gap:6px}
+.map-legend i{width:7px;height:7px;border-radius:50%;background:var(--fog)}
+.map-legend i.ok{background:var(--pulse)}.map-legend i.some{background:#ffb830}.map-legend i.bad{background:#ff4d6d}
+.map-legend i.self{background:transparent;border:2px solid var(--signal);width:9px;height:9px}
+.map-continents{margin-left:auto;color:var(--text)}
+.map-detail{margin-top:12px;padding-top:12px;border-top:1px solid var(--wire);font-size:11px;color:var(--text);min-height:30px;overflow-wrap:anywhere}
+.map-detail a{color:var(--signal);margin-left:8px}
+.map-feed{margin-top:8px;font-size:10px;color:var(--fog);line-height:1.8}
+.map-note{margin-top:10px;font-size:10px;color:var(--fog)}
 
 /* ── Node list ── */
 .node-grid{display:grid;gap:6px}
@@ -179,24 +202,27 @@ footer a:hover{color:var(--pulse)}
   </div>
 </div>
 
-<!-- Bubble chart -->
+<!-- Mapa -->
 <div class="map-section">
   <div class="section-header">
-    <div class="section-title">Distribución geográfica</div>
+    <div class="section-title">Mapa en vivo</div>
     <div class="section-line"></div>
     <div class="section-meta" id="map-meta">–</div>
   </div>
   <div class="map-wrap">
-    <svg id="bubble-chart" viewBox="0 0 900 320" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block">
-      <defs>
-        <filter id="glow">
-          <feGaussianBlur stdDeviation="4" result="blur"/>
-          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-        </filter>
-      </defs>
-      <g id="bubbles"></g>
-    </svg>
+    <svg id="world" role="group" aria-label="Mapa de la red" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="map-legend">
+      <span><i class="self"></i>Este nodo</span>
+      <span><i class="ok"></i>Todo operativo</span>
+      <span><i class="some"></i>Casi todo operativo</span>
+      <span><i class="bad"></i>Con caídas</span>
+      <span><i></i>Sin datos</span>
+      <span class="map-continents" id="map-continents"></span>
+    </div>
+    <div class="map-detail" id="map-detail">Toca un nodo para ver sus datos</div>
+    <div class="map-feed" id="map-feed" aria-live="polite"></div>
   </div>
+  <div class="map-note">De cada nodo solo se sabe el continente: dentro de él, su posición es orientativa. Los destellos son señales recibidas mientras miras.</div>
 </div>
 
 <!-- Node list -->
@@ -230,6 +256,7 @@ footer a:hover{color:var(--pulse)}
 
 <script src="/lang.js"></script>
 <script src="/i18n.js"></script>
+<script src="/worldmap.js"></script>
 <script>
 const CONTINENT_NAMES = {
   EU:_t('Europa'), NA:_t('América N.'), SA:_t('América S.'),
@@ -261,117 +288,49 @@ function renderCounters(data){
     _t('Última actualización: ') + new Date(data.lastUpdate||Date.now()).toLocaleString(I18N.locale);
 }
 
+const nodeName = n => n.isSelf ? _t('Este nodo') : _t('Nodo {0}', n.nodeId);
+const nodeFacts = n => [nodeName(n), CONTINENT_NAMES[n.continent] || n.continent,
+  plural(n.sitesMonitored || 0, _t('sitio'), _t('sitios')),
+  n.uptimePct != null ? _t('{0}% operativos', n.uptimePct) : null,
+  n.isSelf ? null : _t('visto {0}', timeAgo(n.lastSeen))].filter(Boolean).join(' · ');
+
+function pickNode(n){
+  const box = document.getElementById('map-detail');
+  box.textContent = nodeFacts(n);
+  if (/^https?:\/\//i.test(n.url || '') && !n.isSelf) {
+    const link = Object.assign(document.createElement('a'), { href: n.url, target: '_blank', rel: 'noopener', textContent: _t('Abrir') });
+    box.append(link);
+  }
+}
+
+const updateMap = WorldMap(document.getElementById('world'), { label: nodeFacts, onPick: pickNode });
+const changes = []; // altas y bajas vistas desde que se abrió la página
+let signals = null; // la última tanda de señales
+const EVENTS = { joined: _t('se ha unido'), left: _t('ha dejado de verse') };
+
+function renderFeed(){
+  const line = text => Object.assign(document.createElement('div'), { textContent: text });
+  const where = n => `${nodeName(n)} (${CONTINENT_NAMES[n.continent] || n.continent})`;
+  const lines = changes.map(e => line(`${where(e.node)} ${EVENTS[e.type]} · ${timeAgo(e.at)}`));
+  if (signals) {
+    const { nodes, at } = signals;
+    lines.push(line(`${nodes.length === 1 ? `${where(nodes[0])} ${_t('ha dado señales')}` : _t('{0} nodos han dado señales', nodes.length)} · ${timeAgo(at)}`));
+  }
+  document.getElementById('map-feed').replaceChildren(...lines);
+}
+
 function renderMap(data){
-  const continents = data.continents || {};
-  const entries = Object.entries(continents).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
-  if(!entries.length) return;
-
-  const NAMES = {EU:_t('Europa'),AS:_t('Asia'),NA:_t('América N.'),SA:_t('América S.'),AF:_t('África'),OC:_t('Oceanía')};
-  const COLORS = {EU:'#4d7cff',AS:'#00ffa3',NA:'#ff6b35',SA:'#ffd700',AF:'#c084fc',OC:'#38bdf8'};
-
-  const maxVal = entries[0][1];
-  const totalNodes = entries.reduce((a,[,v])=>a+v,0);
-  const W = 900, H = 320;
-  const g = document.getElementById('bubbles');
-  g.innerHTML = '';
-
-  // Layout bubbles in a force-like grid — simple row packing
-  const MAX_R = 110, MIN_R = 28;
-  const bubbles = entries.map(([c, count]) => ({
-    c, count,
-    r: Math.max(MIN_R, Math.round(Math.sqrt(count/maxVal) * MAX_R)),
-    color: COLORS[c] || '#4d7cff',
-    name: NAMES[c] || c,
-    pct: Math.round(count/totalNodes*100),
-  }));
-
-  // Simple left-to-right placement with vertical centering
-  const padding = 20;
-  let x = padding;
-  bubbles.forEach((b, i) => {
-    // Two rows if many continents
-    const row = i < 3 ? 0 : 1;
-    const rowH = H / (bubbles.length > 3 ? 2 : 1);
-    const cy = rowH / 2 + row * rowH;
-    const cx = x + b.r;
-    b.cx = cx; b.cy = cy;
-    x = cx + b.r + padding;
-    if(i === 2 && bubbles.length > 3) x = padding;
-  });
-
-  // Center all bubbles horizontally
-  const maxX = Math.max(...bubbles.map(b => b.cx + b.r));
-  const offset = (W - maxX - padding) / 2;
-  bubbles.forEach(b => b.cx += offset);
-
-  const SVG = 'http://www.w3.org/2000/svg';
-  bubbles.forEach(b => {
-    const hex = b.color;
-    const rgba = hex + '18';
-
-    // Outer glow ring
-    const ring = document.createElementNS(SVG,'circle');
-    ring.setAttribute('cx', b.cx); ring.setAttribute('cy', b.cy);
-    ring.setAttribute('r', b.r + 8);
-    ring.setAttribute('fill', 'none');
-    ring.setAttribute('stroke', b.color);
-    ring.setAttribute('stroke-width', '1');
-    ring.setAttribute('opacity', '.2');
-    g.appendChild(ring);
-
-    // Fill circle
-    const circle = document.createElementNS(SVG,'circle');
-    circle.setAttribute('cx', b.cx); circle.setAttribute('cy', b.cy);
-    circle.setAttribute('r', b.r);
-    circle.setAttribute('fill', b.color);
-    circle.setAttribute('opacity', '.15');
-    circle.setAttribute('filter', 'url(#glow)');
-    g.appendChild(circle);
-
-    // Stroke circle
-    const stroke = document.createElementNS(SVG,'circle');
-    stroke.setAttribute('cx', b.cx); stroke.setAttribute('cy', b.cy);
-    stroke.setAttribute('r', b.r);
-    stroke.setAttribute('fill', 'none');
-    stroke.setAttribute('stroke', b.color);
-    stroke.setAttribute('stroke-width', '1.5');
-    stroke.setAttribute('opacity', '.6');
-    g.appendChild(stroke);
-
-    // Count (big)
-    const countText = document.createElementNS(SVG,'text');
-    countText.setAttribute('x', b.cx); countText.setAttribute('y', b.cy - 4);
-    countText.setAttribute('text-anchor', 'middle');
-    countText.setAttribute('font-family', "'Syne',sans-serif");
-    countText.setAttribute('font-size', Math.max(14, Math.min(32, b.r * 0.55)));
-    countText.setAttribute('font-weight', '800');
-    countText.setAttribute('fill', b.color);
-    countText.textContent = b.count;
-    g.appendChild(countText);
-
-    // Continent name
-    const nameText = document.createElementNS(SVG,'text');
-    nameText.setAttribute('x', b.cx); nameText.setAttribute('y', b.cy + Math.max(12, b.r * 0.3));
-    nameText.setAttribute('text-anchor', 'middle');
-    nameText.setAttribute('font-family', "'Space Mono',monospace");
-    nameText.setAttribute('font-size', Math.max(8, Math.min(11, b.r * 0.2)));
-    nameText.setAttribute('fill', '#6b7a99');
-    nameText.textContent = b.name;
-    g.appendChild(nameText);
-
-    // Percentage
-    const pctText = document.createElementNS(SVG,'text');
-    pctText.setAttribute('x', b.cx); pctText.setAttribute('y', b.cy + Math.max(24, b.r * 0.5));
-    pctText.setAttribute('text-anchor', 'middle');
-    pctText.setAttribute('font-family', "'Space Mono',monospace");
-    pctText.setAttribute('font-size', Math.max(7, Math.min(10, b.r * 0.17)));
-    pctText.setAttribute('fill', '#3a4a6b');
-    pctText.textContent = b.pct + '%';
-    g.appendChild(pctText);
-  });
-
+  const events = updateMap(data.nodes || []);
+  const at = Date.now();
+  changes.unshift(...events.filter(e => e.type !== 'seen').map(e => ({ ...e, at })));
+  changes.length = Math.min(changes.length, 3);
+  const seen = events.filter(e => e.type === 'seen').map(e => e.node);
+  if (seen.length) signals = { nodes: seen, at };
+  renderFeed();
+  const continents = Object.entries(data.continents || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  document.getElementById('map-continents').textContent = continents.map(([c, v]) => `${CONTINENT_NAMES[c] || c} ${v}`).join(' · ');
   document.getElementById('map-meta').textContent =
-    plural(entries.length, _t('continente'), _t('continentes')) + ' · ' + plural(totalNodes, _t('nodo'), _t('nodos'));
+    plural(continents.length, _t('continente'), _t('continentes')) + ' · ' + plural((data.nodes || []).length, _t('nodo'), _t('nodos'));
 }
 
 function renderNodes(data){
@@ -430,8 +389,9 @@ async function loadNetwork(){
 }
 
 loadNetwork();
-// Refresh every 5 minutes
-setInterval(loadNetwork, 5 * 60 * 1000);
+// Cada 15 s mientras se mira; al volver a la pestaña, al momento
+setInterval(() => { if (!document.hidden) loadNetwork(); }, 15 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadNetwork(); });
 </script>
 </body>
 </html>

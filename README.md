@@ -381,6 +381,8 @@ Varias instalaciones pueden unirse para comprobar, unas desde otras, si un servi
 - **Sin URL**: usas la red sin aparecer en ella.
 - **En una red local**: activa el modo bootstrap en una instalación y escribe su dirección en «Otros puntos de entrada» de las demás. Con `STATUSMON_BOOTSTRAPS=""` no se contacta con el nodo público.
 
+La página `/network` tiene un **mapa en vivo**: cada nodo aparece en su continente (es lo único que declara; dentro de él la posición es orientativa), con un color según cuántos de sus servicios están operativos. Se actualiza cada 15 segundos y enseña las señales, altas y bajas que llegan mientras lo miras.
+
 Cada nodo firma lo que dice y solo se le admite si su URL responde con esa misma identidad. La verificación cruzada necesita al menos dos nodos con unos 25 minutos de antigüedad y no llega a direcciones internas. Las versiones anteriores a la 5.9.0 no pueden unirse.
 
 ---
@@ -543,6 +545,7 @@ statusmon/
 │   ├── wall.html          # Modo pantalla
 │   ├── aurora.css         # Diseño Aurora
 │   ├── network.html       # Mapa y nodos de la red
+│   ├── worldmap.js        # El mapamundi de esa página
 │   ├── about.html         # Instalación, releases y badges
 │   ├── widget.html        # Widget para incrustar
 │   ├── manifest.json      # PWA manifest
