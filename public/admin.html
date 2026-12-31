@@ -407,6 +407,13 @@ textarea.setting-input{resize:vertical;line-height:1.5}
 .inc-head .open{color:var(--down);font-weight:600}
 .inc-text{font-size:12px;line-height:1.5;margin-top:5px;white-space:pre-line;overflow-wrap:anywhere;color:var(--muted)}
 .inc-row textarea{width:100%;margin:7px 0;resize:vertical;min-height:64px;text-align:left}
+.timeline{list-style:none;margin:9px 0 2px 4px;padding:0;border-left:2px solid var(--border2)}
+.timeline li{position:relative;display:flex;gap:10px;padding:4px 0 4px 14px;font-size:12px;line-height:1.45}
+.timeline li::before{content:'';position:absolute;left:-5px;top:9px;width:8px;height:8px;border-radius:50%;background:var(--border2)}
+.timeline li.bad::before{background:var(--down)}.timeline li.bad span{color:var(--down)}
+.timeline time{flex:0 0 74px;color:var(--muted);font-variant-numeric:tabular-nums}
+.timeline time small{display:block;font-size:10px}
+.timeline span{min-width:0;overflow-wrap:anywhere}
 
 /* ── Keyboard shortcut hint ── */
 .kbd-hint{position:fixed;bottom:calc(20px + var(--safe-bottom));right:20px;background:var(--s1);border:1px solid var(--border2);border-radius:10px;padding:12px 16px;font-size:12px;z-index:99;min-width:180px;display:none;box-shadow:0 4px 20px rgba(0,0,0,.2)}
@@ -4861,6 +4868,7 @@ function renderTimeline() {
 
 // ─── Notas en las incidencias ──────────────────────────────────────
 let _incList=[],_incEdit=null,_incAll=false;
+const _incOpen=new Set(); // cronologías desplegadas
 async function loadIncidents(){
   const id=currentId,card=document.getElementById('d-incCard');
   if(card.dataset.id!==id){card.dataset.id=id;card.style.display='none';_incEdit=null;_incAll=false;}
@@ -4891,7 +4899,49 @@ function drawIncidents(){
       <button class="btn btn-sm" onclick="saveIncidentNote(${Number(i.start)})">${_t('Guardar')}</button>
       <button class="btn btn-sm" onclick="editIncident(null)">${_t('Cancelar')}</button>`
     :i.note?`<div class="inc-text">${esc(i.note)}</div>`:''}
+    ${i.planned||!i.events?'':`<button class="btn btn-sm" aria-expanded="${_incOpen.has(i.start)}" onclick="toggleTimeline(${Number(i.start)})">${_t('Cronología')}</button>`}
+    ${i.events&&_incOpen.has(i.start)?timelineHtml(i):''}
   </div>`).join('')+(_incList.length>shown.length?`<button class="btn btn-sm" style="margin-top:8px" onclick="_incAll=true;drawIncidents()">${_t('Ver las {0}', _incList.length)}</button>`:'');
+}
+const channelName=c=>c==='correo'?_t('correo'):c==='push'?_t('notificaciones del navegador'):c;
+function eventText(e){
+  const sent={down:_t('Aviso de caída enviado por {0}'),reminder:_t('Recordatorio enviado por {0}'),up:_t('Aviso de recuperación enviado por {0}')};
+  switch(e.kind){
+    case'fail':return _t('Dejó de responder')+(e.reason?': '+_tm(e.reason):'');
+    case'change':return _t('Cambió el error')+': '+_tm(e.reason);
+    case'sent':return (sent[e.type]||sent.down).replace('{0}',channelName(e.channel))+(e.late?' '+_t('(con {0} min de retraso)',e.late):'');
+    case'retry':return _t('Falló el aviso por {0}; se reintenta',channelName(e.channel))+(e.error?': '+e.error:'');
+    case'lost':return _t('No se pudo avisar por {0}',channelName(e.channel))+(e.error?': '+e.error:'');
+    case'nobody':return _t('No había ningún canal de aviso configurado');
+    case'refused':return _t('El navegador rechazó la notificación');
+    case'muted':return _t('Sin aviso: el servicio estaba silenciado');
+    case'parent':return _t('Sin aviso: depende de {0}, que estaba caído',e.name);
+    case'held':return _t('Otros nodos sí llegaban: se esperó antes de avisar');
+    case'seen_up':return _t('Pasado el plazo se avisó, aunque otros nodos llegaban');
+    case'confirmed':return _t('Confirmada desde la red ({0} de {1} nodos)',e.down,e.total);
+    case'visitors':return e.down?_t('Avisados de la caída los visitantes suscritos'):_t('Avisados de la recuperación los visitantes suscritos');
+    default:return e.kind;
+  }
+}
+// Con segundos: en una caída corta lo que importa pasa en los primeros
+function tlSpan(sec){
+  if(sec<90)return sec+' s';
+  if(sec<5400)return Math.round(sec/60)+' min';
+  const min=Math.round(sec/60);
+  return min<2880?Math.floor(min/60)+' h '+(min%60)+' min':Math.round(min/1440)+_t(' días');
+}
+function timelineHtml(i){
+  const rows=i.events.map(e=>({ts:e.ts,text:eventText(e),bad:['lost','retry','nobody','refused'].includes(e.kind)}));
+  if(i.note&&i.noteAt)rows.push({ts:i.noteAt,text:_t('Nota publicada')});
+  if(i.end)rows.push({ts:i.end,text:_t('Volvió a responder tras {0}',tlSpan(Math.max(1,Math.round((i.end-i.start)/1000))))});
+  const after=ts=>ts-i.start<1000?'':'+'+tlSpan(Math.round((ts-i.start)/1000));
+  return `<ol class="timeline">${rows.sort((a,b)=>a.ts-b.ts).map(r=>`<li class="${r.bad?'bad':''}">
+    <time>${new Date(r.ts).toLocaleTimeString(I18N.locale,{hour:'2-digit',minute:'2-digit',second:'2-digit'})}<small>${after(r.ts)}</small></time>
+    <span>${esc(r.text)}</span></li>`).join('')}</ol>`;
+}
+function toggleTimeline(start){
+  if(!_incOpen.delete(start))_incOpen.add(start);
+  drawIncidents();
 }
 function editIncident(start){
   _incEdit=start;drawIncidents();

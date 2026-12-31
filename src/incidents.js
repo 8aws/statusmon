@@ -41,6 +41,32 @@ function track(list, { id, up, quiet, after = 2, now = Date.now() }) {
   return true;
 }
 
+// ── Cronología ──
+// Lo que fue pasando en cada caída: qué falló, a quién se avisó y qué se calló.
+// Es para quien administra; a la página pública no sale nada de esto.
+const MAX_EVENTS = 40;
+const MAX_CHANGES = 5;
+
+function log(item, kind, data = {}, ts = Date.now()) {
+  if (!item.events) item.events = [];
+  // Lleno: se sacrifica uno de en medio, nunca el principio ni lo último
+  if (item.events.length >= MAX_EVENTS) item.events.splice(MAX_EVENTS / 2, 1);
+  item.events.push({ ts, kind, ...data });
+  return true;
+}
+const logOnce = (item, kind, data, ts) => !item.events?.some(e => e.kind === kind) && log(item, kind, data, ts);
+
+// El primer fallo y, después, cada vez que cambia el motivo (unas pocas)
+function cause(item, reason, changes = true) {
+  const known = (item.events || []).filter(e => e.kind === 'fail' || e.kind === 'change');
+  if (!known.length) {
+    item.events = [{ ts: item.start, kind: 'fail', reason }, ...(item.events || [])];
+    return true;
+  }
+  if (!changes || known.length > MAX_CHANGES || known[known.length - 1].reason === reason) return false;
+  return log(item, 'change', { reason });
+}
+
 // Las que toca pasar al histórico: las cerradas hace mucho y las que sobren
 function expired(list, now = Date.now()) {
   const old = list.filter(i => i.end !== null && i.end < now - KEEP);
@@ -104,4 +130,4 @@ ${items}
 `;
 }
 
-module.exports = { track, close, remove, expired, setNote, visible, rss };
+module.exports = { track, close, remove, expired, setNote, visible, rss, log, logOnce, cause };

@@ -1212,7 +1212,7 @@ function buildWebhookRequest(wh, site, result, type, priority = 5, actions = '')
 
 async function sendWebhook(cfg, site, result, type) {
   const wh = resolveWebhook(cfg, site);
-  if (!wh) return;
+  if (!wh) return false;
   const { url, body, headers } = buildWebhookRequest(wh, site, result, type, alertPriority(cfg, site), ntfyActions(cfg, site, type));
   const u = new URL(url);
   const lib = u.protocol === 'https:' ? https : http;
@@ -1310,7 +1310,7 @@ async function sendDirect(smtp, subject, text, sender = 'StatusMon') {
 
 async function sendEmail(cfg, site, result, type) {
   const smtp = cfg.smtp;
-  if (!smtp.enabled || !smtp.to) return;
+  if (!smtp.enabled || !smtp.to) return false; // no había a quién
 
   const status = tn(ALERT_LABELS[type]?.[1] || type.toUpperCase());
 
@@ -1319,7 +1319,7 @@ async function sendEmail(cfg, site, result, type) {
   const date    = new Date().toLocaleString(i18n.info(notifyLang()).locale, { timeZone: maintenanceZone(cfg) });
   const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\n${tn('Fecha: {0}', date)}\n-- StatusMon`;
 
-  await sendMail(smtp, subject, body);
+  return sendMail(smtp, subject, body);
 }
 
 // ¿Hay con qué enviar? El envío directo no necesita nada más
@@ -1337,7 +1337,7 @@ async function sendMail(smtp, subject, text, { to = smtp.to, name = 'StatusMon' 
     } else {
       const preset = MAIL_PRESETS[method];
       const host = preset ? preset.host : smtp.host;
-      if (!host) return;
+      if (!host) return false;
       const secure = preset ? preset.secure : !!smtp.secure;
       const transporter = nodemailer.createTransport({
         host, secure, port: preset ? preset.port : smtp.port || (secure ? 465 : 587),
@@ -1389,17 +1389,20 @@ loadAlertState();
 const RETRY_DELAYS = [30, 120, 600, 1800].map(s => s * 1000);
 const MAX_ALERT_AGE = 2 * 3600 * 1000;
 const deliveries = new Map(); // canal y sitio → última entrega en cola
-function deliver(channel, site, send) {
+// done(error, minutos de retraso, queda reintento): cómo va, para la cronología
+function deliver(channel, site, send, done) {
   const key = `${channel} ${site.id}`, born = Date.now();
   const attempt = async (n = 0) => {
     const age = Date.now() - born;
     try {
       if (age > MAX_ALERT_AGE) throw new Error('demasiado antiguo');
-      return await send(age >= 60000 ? Math.round(age / 60000) : 0);
+      const late = age >= 60000 ? Math.round(age / 60000) : 0;
+      if (await send(late) !== false) done?.(null, late);
     } catch (e) {
       const wait = age > MAX_ALERT_AGE ? undefined : RETRY_DELAYS[n];
       console.warn(`[avisos] ${channel} de "${site.name}": ${e.message}. ${wait ? `Se reintenta en ${wait / 1000} s` : 'No se reintenta más'}`);
-      if (!wait) return;
+      if (!wait) return done?.(e);
+      if (n === 0) done?.(e, 0, true); // el primer fallo se ve ya, no al rendirse
       await new Promise(r => setTimeout(r, wait));
       return attempt(n + 1);
     }
@@ -1408,18 +1411,35 @@ function deliver(channel, site, send) {
   deliveries.set(key, job);
   job.then(() => { if (deliveries.get(key) === job) deliveries.delete(key); });
 }
-function notify(site, result, type, pushMessage) {
+const CHANNEL_NAMES = { discord: 'Discord', slack: 'Slack', telegram: 'Telegram', ntfy: 'ntfy' };
+// Los errores de un canal pueden traer su dirección, que lleva la clave
+const safeError = e => String(e?.message || e).replace(/\bhttps?:\/\/\S+/gi, '…').replace(/bot\d+:[\w-]+/g, '…').slice(0, 160);
+
+// outage: la caída a la que pertenece el aviso, para apuntar en ella qué pasó
+function notify(site, result, type, pushMessage, outage = null) {
   const withDelay = delayedMin => (delayedMin ? { ...result, delayedMin } : result);
+  const record = channel => outage && ((error, late, retrying) => {
+    incidentLog.log(outage, !error ? 'sent' : retrying ? 'retry' : 'lost', { channel, type, ...(late ? { late } : {}), ...(error ? { error: safeError(error) } : {}) });
+    saveIncidents();
+  });
   // La configuración se lee al enviar: un reintento usa ya la corregida
-  if (resolveWebhook(loadConfig(), site)) deliver('webhook', site, late => sendWebhook(loadConfig(), site, withDelay(late), type));
-  if (loadConfig().smtp.enabled) deliver('correo', site, late => sendEmail(loadConfig(), site, withDelay(late), type));
+  const cfg = loadConfig();
+  const wh = resolveWebhook(cfg, site);
+  const mail = cfg.smtp.enabled && !!cfg.smtp.to;
+  const devices = push && pushMessage ? push.getSubscriptionCount() : 0;
+  if (outage && !wh && !mail && !devices) { incidentLog.logOnce(outage, 'nobody'); saveIncidents(); }
+  if (wh) deliver('webhook', site, late => sendWebhook(loadConfig(), site, withDelay(late), type), record(CHANNEL_NAMES[wh.type] || 'webhook'));
+  if (cfg.smtp.enabled) deliver('correo', site, late => sendEmail(loadConfig(), site, withDelay(late), type), record('correo'));
   if (push && pushMessage) {
-    let pending; // solo se repite a los dispositivos que faltan
+    let pending, reached = 0; // solo se repite a los dispositivos que faltan
     deliver('push', site, async late => {
       const body = late ? `${pushMessage.body} (${tn('hace {0} min', late)})` : pushMessage.body;
       pending = await push.notifyAll({ ...pushMessage, body, url: '/admin' }, pending);
+      reached += pending.delivered || 0;
       if (pending.length) throw new Error(`${pending.length} dispositivo(s) sin entregar`);
-    });
+      if (!devices) return false;
+      if (!reached) { if (outage && incidentLog.logOnce(outage, 'refused')) saveIncidents(); return false; }
+    }, record('push'));
   }
 }
 
@@ -1443,13 +1463,23 @@ function tellOutage(site, down, item) {
   const cfg = loadConfig();
   if (!cfg.statusPage?.subscribeOutages || cfg.statusPage.showIncidents === false || site.public === false) return;
   item.told = down;
+  if (push && cfg.statusPage.subscribe === true) incidentLog.log(item, 'visitors', { down });
   saveIncidents();
   tellVisitors(tn(down ? '🔴 {0}: caído' : '🟢 {0}: recuperado', site.name), tn(down ? '{0} dejó de responder.' : '{0} vuelve a responder.', site.name), `outage-${site.id}`);
 }
 // La que aún no se ha contado porque se esperaba a la red
 function tellPendingOutage(site) {
-  const open = incidents.find(i => i.id === site.id && i.end === null && !i.planned);
+  const open = openOutage(site);
   if (open && !open.told) tellOutage(site, true, open);
+}
+
+const reasonOf = result => result.error || (result.statusCode ? `HTTP ${result.statusCode}` : '');
+const openOutage = site => incidents.find(i => i.id === site.id && i.end === null && !i.planned);
+const lastOutage = site => incidents.filter(i => i.id === site.id && !i.planned).pop();
+// Lo que se calla también queda apuntado, una vez
+function logOutage(site, kind, data) {
+  const open = openOutage(site);
+  if (open && incidentLog.logOnce(open, kind, data)) saveIncidents();
 }
 
 // Silenciado o dependiente también cuenta: el historial dice lo que pasó
@@ -1457,9 +1487,12 @@ function trackIncident(site, result) {
   const cfg = loadConfig();
   const quiet = underMaintenance(site);
   const after = hb.isHeartbeat(site) ? 1 : (cfg.alertAfterChecks || 2);
-  if (!incidentLog.track(incidents, { id: site.id, up: result.up, quiet, after })) return;
-  saveIncidents();
-  const item = incidents.filter(i => i.id === site.id && !i.planned).pop();
+  const changed = incidentLog.track(incidents, { id: site.id, up: result.up, quiet, after });
+  const open = result.up === false && !quiet && openOutage(site);
+  // Un heartbeat repite el motivo con las horas que lleva: solo vale el primero
+  if ((open && incidentLog.cause(open, reasonOf(result), !hb.isHeartbeat(site))) || changed) saveIncidents();
+  if (!changed) return;
+  const item = lastOutage(site);
   if (!item) return;
   if (item.end !== null) { if (item.told) tellOutage(site, false, item); }
   else if (!item.planned && !confirms(site, result, cfg)) tellOutage(site, true, item);
@@ -1496,6 +1529,7 @@ async function confirmBeforeAlert(site, result, cfg, a) {
   const check = await confirmation.decide({ state: a, url: site.url, minutes: confirmation.settings(cfg).minutes, verify: netVerify.verifyWithNetwork });
   // Mientras se preguntaba, otra comprobación pudo avisar o verlo recuperado
   if (a.notified || a.consecutive < seen) return { hold: true };
+  if (check.hold) logOutage(site, 'held');
   if (check.kind === 'confirmed') check.note = tn('Confirmado desde la red ({0} de {1} nodos)', check.down, check.total);
   if (check.kind === 'seen_up') check.note = tn('Otros nodos sí llegan: puede ser cosa de esta conexión');
   return check;
@@ -1510,6 +1544,7 @@ async function handleAlerts(site, result) {
   if (inMaintenanceWindow(site)) return; // per-site maintenance window
   // Silenciado: nada sale. Si se recupera entretanto, se olvida la caída
   if (isMuted(site)) {
+    if (result.up === false) logOutage(site, 'muted');
     if (result.up && alertState[site.id]) {
       Object.assign(alertState[site.id], { consecutive: 0, notified: false, wasDown: false, downSince: 0, lastNotified: 0 });
       if (hb.isHeartbeat(site)) hb.setNotified(site.id, false);
@@ -1533,23 +1568,27 @@ async function handleAlerts(site, result) {
       a.lastNotified = Date.now();
       const still = tn('Sigue caído desde hace {0}', hb.fmtSpan(Date.now() - a.downSince));
       const reason = tnm(result.error) || `HTTP ${result.statusCode}`;
-      notify(site, { ...result, error: null, detail: `${reason} · ${still}` }, 'reminder', { title: tn('🔴 {0} sigue caído', site.name), body: `${reason} · ${still}` });
+      notify(site, { ...result, error: null, detail: `${reason} · ${still}` }, 'reminder', { title: tn('🔴 {0} sigue caído', site.name), body: `${reason} · ${still}` }, openOutage(site));
     }
     // Avisado antes de guardar fechas (o desde otra versión): se cuenta desde ahora
     if (a.notified && !a.lastNotified) a.lastNotified = Date.now();
-    if (a.consecutive >= alertAfter && !a.notified && await blockingParent(site)) {
+    const parent = a.consecutive >= alertAfter && !a.notified && await blockingParent(site);
+    if (parent) {
       // Cae porque cae aquello de lo que depende: ya se avisa de eso. Si al
       // volver sigue mal, se cuenta de nuevo.
       a.consecutive = 0;
+      logOutage(site, 'parent', { name: parent.name });
       tellPendingOutage(site);
     } else if (a.consecutive >= alertAfter && !a.notified) {
       const check = await confirmBeforeAlert(site, result, cfg, a);
+      if (check.kind === 'confirmed') logOutage(site, 'confirmed', { down: check.down, total: check.total });
+      if (check.kind === 'seen_up') logOutage(site, 'seen_up');
       if (!check.hold) {
         a.notified = true; a.wasDown = true; a.lastNotified = Date.now();
         if (isHb) hb.setNotified(site.id, true);
         const note = [containerNote(site), check.note].filter(Boolean).join(' · ');
         notify(site, note ? { ...result, error: null, detail: `${alertText(result)} · ${note}` } : result, 'down',
-          { title: tn('🔴 {0} caído', site.name), body: [tnm(result.error) || `HTTP ${result.statusCode}`, note].filter(Boolean).join(' · ') });
+          { title: tn('🔴 {0} caído', site.name), body: [tnm(result.error) || `HTTP ${result.statusCode}`, note].filter(Boolean).join(' · ') }, openOutage(site));
         tellPendingOutage(site);
       }
     }
@@ -1559,7 +1598,7 @@ async function handleAlerts(site, result) {
     a.consecutive = 0; a.notified = false; a.wasDown = false; a.downSince = 0; a.lastNotified = 0;
     if (isHb) hb.setNotified(site.id, false);
     if (recovered) {
-      notify(site, result, 'up', { title: tn('🟢 {0} recuperado', site.name), body: isHb ? alertDetail(result) : tn('Respuesta: {0}ms', result.responseTime) });
+      notify(site, result, 'up', { title: tn('🟢 {0} recuperado', site.name), body: isHb ? alertDetail(result) : tn('Respuesta: {0}ms', result.responseTime) }, lastOutage(site));
     }
   }
 

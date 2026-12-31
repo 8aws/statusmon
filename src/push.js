@@ -211,7 +211,9 @@ async function notifyAll(payload, subs = _loadSubs()) {
   if (ok > 0)      console.log(`Push: ${ok}/${subs.length} entregadas`);
   if (expired > 0) console.log(`Push: ${expired} suscripción(es) expirada(s) eliminadas automáticamente`);
   if (failed > 0)  console.warn(`Push: ${failed} fallo(s) de entrega (endpoint accesible pero rechazó)`);
-  return subs.filter((_, i) => !results[i].ok && (!results[i].status || results[i].status === 429 || results[i].status >= 500));
+  const left = subs.filter((_, i) => !results[i].ok && (!results[i].status || results[i].status === 429 || results[i].status >= 500));
+  left.delivered = ok; // para la cronología: sin pendientes no quiere decir entregado
+  return left;
 }
 
 function getSubscriptionCount(file) { return _loadSubs(file).length; }

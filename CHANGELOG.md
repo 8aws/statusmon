@@ -24,6 +24,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Páginas por cliente** con su logotipo, color y solo sus servicios, accesibles con un enlace con clave.
 - **Confirmar caídas con otros nodos** antes de avisar (desactivado de serie). El aviso nunca se pierde: sale pasado el plazo o si la red no contesta.
 - **Informe por correo a cada cliente**: a mano o automático el día 1, con el SMTP o relay ya configurado.
+- **Cronología de cada caída** en el panel: qué falló, a quién se avisó, qué avisos no llegaron y cuánto duró.
 - **Histórico a largo plazo**: lo de más de 400 días se archiva por años, comprimido y cifrado, sigue saliendo en los informes y se puede descargar.
 - **Cosmos Cloud**: sus rutas se añaden como servicios, y avisa si un contenedor se para o deja de estar sano. Con una clave de API de solo lectura.
 - **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
