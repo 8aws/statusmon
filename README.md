@@ -148,6 +148,7 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── announcements.json   # Avisos y mantenimientos publicados a mano
 ├── clients.json         # Páginas por cliente (con la clave de sus enlaces)
 ├── apikeys.json         # Claves de API (solo su huella)
+├── share.jpg            # Imagen al compartir el enlace
 ├── historico-AAAA.smz   # Histórico de más de un año, comprimido y cifrado
 ├── .archivekey          # Clave del histórico (generada automáticamente)
 ├── alerts.json          # Avisos enviados y pendientes
@@ -265,6 +266,10 @@ Con **Permitir suscribirse**, los visitantes reciben esos avisos (y, si quieres,
 ### Orden de los servicios
 
 De serie salen por nombre, con las caídas y los mantenimientos arriba. En **Ajustes → Apariencia → Orden de los servicios → A mi manera** se ordenan arrastrando (o con las flechas del teclado), con vista previa, y el orden vale también para el widget. **Las caídas suben arriba** se puede quitar para que nada cambie de sitio; las incidencias activas se siguen viendo en la cabecera. Lo nuevo entra al final. El panel, la pantalla y las páginas de cliente no cambian.
+
+### Imagen al compartir el enlace
+
+Al pegar el enlace de `/status` en WhatsApp, Telegram, Slack o una red social sale una tarjeta con tu título y una imagen. En **Ajustes → Apariencia → Imagen al compartir** se elige entre la que se compone con tu título y colores o una tuya (se recorta a 1200 × 630); se publica al guardar. Los enlaces de la tarjeta salen de la **Dirección de este panel** (Ajustes → Notificaciones, con ntfy) si está puesta, y entonces la imagen muestra también el dominio; si no, de la dirección que pida quien lee el enlace. Las páginas de cliente no llevan tarjeta. Los chats guardan las vistas previas un tiempo: un cambio puede tardar en verse.
 
 ---
 
@@ -518,6 +523,7 @@ statusmon/
 │   ├── monthly.js         # Informe mensual
 │   ├── clients.js         # Páginas por cliente
 │   ├── apikeys.js         # Claves de API
+│   ├── share.js           # Imagen y etiquetas al compartir el enlace
 │   ├── archive.js         # Histórico a largo plazo
 │   ├── confirm.js         # Confirmar caídas con otros nodos
 │   ├── security.js        # Verificación en dos pasos (TOTP)

@@ -1566,5 +1566,17 @@
  "Arrastra cada servicio por el asa, o muévelo con las flechas del teclado. Los ocultos no salen en la lista.": "Drag each service by its handle, or move it with the arrow keys. Hidden ones are not listed.",
  "Así quedará la lista. Se publica al guardar los ajustes.": "This is how the list will look. It is published when you save the settings.",
  "Vista previa de la página pública": "Preview of the public page",
- "Mover {0}": "Move {0}"
+ "Mover {0}": "Move {0}",
+ "La imagen no es válida o pesa demasiado": "The image is not valid or is too large",
+ "Disponibilidad de los servicios en tiempo real": "Service availability in real time",
+ "Imagen al compartir": "Link preview image",
+ "La que aparece al pegar el enlace de tu página en WhatsApp, Telegram o Slack. Se publica al guardar los ajustes.": "The one shown when your page link is pasted into WhatsApp, Telegram or Slack. It is published when you save the settings.",
+ "Imagen": "Image",
+ "Con mi título y colores": "With my title and colours",
+ "Una imagen mía": "My own image",
+ "Tu imagen (se recorta a 1200 × 630)": "Your image (cropped to 1200 × 630)",
+ "Vista previa de la imagen al compartir": "Preview of the link image",
+ "No se ha podido guardar la imagen al compartir": "The link preview image could not be saved",
+ "En tiempo real": "In real time",
+ "No se ha podido leer la imagen": "The image could not be read"
 }

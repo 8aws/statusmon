@@ -17,6 +17,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
 
+  // La imagen al compartir cambia desde el panel: siempre la del servidor
+  if (url.pathname === '/share.jpg') return;
+
   // Google Fonts + webfont de iconos Tabler (jsdelivr) — cache-first con fallback
   // de red. Tras la primera carga sirven desde caché interna (sin depender del CDN).
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com'

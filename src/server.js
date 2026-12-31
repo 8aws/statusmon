@@ -180,6 +180,7 @@ function preserveCorrupt(file) {
 // Las importaciones pueden pasar de los 100 KB de serie
 app.use('/api/import', express.json({ limit: '2mb' }));
 app.use('/api/clients', express.json({ limit: '600kb' })); // el logotipo va dentro
+app.use('/api/share-image', express.json({ limit: '600kb' }));
 app.use(express.json());
 
 // Idiomas: el diccionario del navegador y la traducción de los errores de la API
@@ -4634,10 +4635,39 @@ app.get('/cliente/:slug', privatePage('client.html'));
 app.get('/cliente/:slug/informe', privatePage('report.html'));
 app.get('/informe', privatePage('report.html'));
 
-// Serve public status page
+// ─── Imagen y etiquetas al compartir el enlace ────────────────────
+const share = require('./share')(DATA_DIR, fs, atomicWriteFileSync);
+app.get('/share.jpg', (req, res) => {
+  const image = share.file();
+  res.sendFile(path.basename(image), { root: path.dirname(image), maxAge: 3600 * 1000 });
+});
+app.put('/api/share-image', (req, res) => {
+  if (!share.save(req.body?.image)) return res.status(400).json({ error: 'La imagen no es válida o pesa demasiado' });
+  res.json({ ok: true });
+});
+// La página de estado, con sus etiquetas ya puestas: quien las lee para la
+// vista previa no ejecuta JavaScript
+function sendStatusPage(req, res, tag) {
+  const cfg = loadConfig();
+  const t = key => i18n.t(cfg.language || 'es', key);
+  const host = /^[\w.\-]+(:\d+)?$|^\[[0-9a-f:]+\](:\d+)?$/i.test(req.get('host') || '') ? req.get('host') : 'localhost';
+  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : req.protocol;
+  const base = publicBase(cfg.publicUrl) || `${proto}://${host}`;
+  // La etiqueta sale de la dirección: solo se repite si es de algo publicado
+  const known = tag && loadSites().sites.some(s => s.public !== false && (s.tags || []).some(x => x.toLowerCase() === tag.toLowerCase()));
+  res.type('html').send(share.page(fs.readFileSync(path.join(__dirname, '../public/status.html'), 'utf8'), {
+    title: `${known ? `${tag} · ` : ''}${cfg.statusPage?.title || t('Estado de los servicios')}`,
+    description: t('Disponibilidad de los servicios en tiempo real'),
+    url: `${base}/status${known ? `/${encodeURIComponent(tag)}` : ''}`,
+    image: `${base}/share.jpg?v=${share.version()}`,
+  }));
+}
+
+// ─── Page routes ──────────────────────────────────────────────────
+
 // ─── Page routes ──────────────────────────────────────────────────
 // Root → public status page
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, '../public/status.html')));
+app.get('/', (req, res) => sendStatusPage(req, res));
 app.get('/status/rss.xml', (req, res) => {
   const cfg = loadConfig();
   const hidden = cfg.statusPage?.showIncidents === false;
@@ -4660,8 +4690,8 @@ app.get('/status/rss.xml', (req, res) => {
   }));
 });
 
-app.get('/status', (req, res) => res.sendFile(path.join(__dirname, '../public/status.html')));
-app.get('/status/:tag', (req, res) => res.sendFile(path.join(__dirname, '../public/status.html')));
+app.get('/status', (req, res) => sendStatusPage(req, res));
+app.get('/status/:tag', (req, res) => sendStatusPage(req, res, req.params.tag));
 
 // Admin panel (requires auth handled client-side)
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, '../public/admin.html')));
@@ -4693,7 +4723,7 @@ app.get('/widget/:tag', (req, res) => res.sendFile(path.join(__dirname, '../publ
 app.get('/:tag', (req, res, next) => {
   const reserved = ['admin','widget','login','manifest.json','sw.js','icon-192.svg','icon-512.svg'];
   if (reserved.includes(req.params.tag) || req.params.tag.includes('.')) return next();
-  res.sendFile(path.join(__dirname, '../public/status.html'));
+  sendStatusPage(req, res, req.params.tag);
 });
 
 // Errores no previstos: al cliente, un mensaje; el detalle, solo al registro
