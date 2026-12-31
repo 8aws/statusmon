@@ -100,8 +100,13 @@ async function load() {
       dot.className = 'overall-dot down'; overall.className = 'overall-text down'; overall.textContent = _t('{0} caído{1}', down.length, down.length!==1?'s':'');
     }
 
-    document.getElementById('w-services').innerHTML = [...entries]
-      .sort((a,b) => (a.up===false)-(b.up===false)?(b.up===false)-(a.up===false):a.name.localeCompare(b.name))
+    // El mismo orden que la página pública
+    const manual = data.sort;
+    const rank = s => (!manual || manual.downFirst) && s.up === false ? 0 : 1;
+    const place = new Map((manual?.order || []).map((id, i) => [id, i]));
+    const at = s => place.get(s.id) ?? place.size;
+    document.getElementById('w-services').innerHTML = Object.entries(data.status || {}).map(([id, s]) => ({ ...s, id }))
+      .sort((a, b) => rank(a) - rank(b) || at(a) - at(b) || a.name.localeCompare(b.name))
       .map(s => `<div class="service">
         <div class="service-left">
           <div class="s-dot ${s.up==null?'unknown':s.up?'up':'down'}"></div>

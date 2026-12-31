@@ -153,6 +153,16 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .drag-handle:hover,.drag-handle:active{color:var(--accent);cursor:grabbing}
 .site-row.drag-over{border-color:var(--accent)!important;background:var(--accent2)!important}
 .site-row.drag-source{opacity:.4}
+#sp-order-list{list-style:none;margin:8px 0 12px;padding:0}
+#sp-order-list li{display:flex;align-items:center;gap:8px;padding:2px 10px 2px 2px;margin-bottom:4px;border:1px solid var(--border);border-radius:7px;background:var(--s1);color:var(--text);font-size:12px}
+#sp-order-list li>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sp-order-list li.dragging{border-color:var(--accent);background:var(--accent2)}
+.sp-grip{background:none;border:none;color:var(--muted);cursor:grab;touch-action:none;padding:8px 10px;font-size:15px}
+.sp-grip:hover,.sp-grip:focus-visible,li.dragging .sp-grip{color:var(--accent)}
+li.dragging .sp-grip{cursor:grabbing}
+/* La página, a escala: así caben varias tarjetas a la vez */
+.sp-frame-box{height:340px;margin-top:6px;overflow:hidden;border:1px solid var(--border2);border-radius:8px}
+#sp-frame{width:166.67%;height:166.67%;border:0;transform:scale(.6);transform-origin:0 0}
 .name-row{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
 .kind-ico{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;font-size:14px;flex-shrink:0;color:var(--kc);background:color-mix(in srgb,var(--kc) 14%,transparent)}
 .kind-web{--kc:var(--k-web)}.kind-task{--kc:var(--k-task)}.kind-tcp,.kind-ssl,.kind-dns,.kind-other{--kc:var(--k-other)}
@@ -1488,6 +1498,26 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           <label class="toggle"><input type="checkbox" id="sp-show-uptime" checked><span class="toggle-slider"></span></label>
         </div>
       </div>
+      <div class="settings-section">
+        <div class="settings-section-title">Orden de los servicios</div>
+        <div class="setting-row">
+          <label for="sp-sort"><div class="setting-label">Ordenar</div><div class="setting-sub">En la página pública y en el widget</div></label>
+          <select class="setting-input" id="sp-sort" style="width:150px;text-align:left" onchange="renderSpOrder()">
+            <option value="name">Por nombre</option>
+            <option value="manual">A mi manera</option>
+          </select>
+        </div>
+        <div id="sp-manual" style="display:none">
+          <div class="setting-row">
+            <div><div class="setting-label">Las caídas suben arriba</div><div class="setting-sub">Mientras dura la caída; después vuelven a su sitio</div></div>
+            <label class="toggle"><input type="checkbox" id="sp-down-first" checked onchange="updateSpOrderPreview()"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="setting-sub">Arrastra cada servicio por el asa, o muévelo con las flechas del teclado. Los ocultos no salen en la lista.</div>
+          <ul id="sp-order-list"></ul>
+          <div class="setting-sub">Así quedará la lista. Se publica al guardar los ajustes.</div>
+          <div class="sp-frame-box"><iframe id="sp-frame" title="Vista previa de la página pública"></iframe></div>
+        </div>
+      </div>
       <div style="margin-top:4px">
         <div id="sp-preview" style="border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--faint);font-size:12px;color:var(--muted);text-align:center">Vista previa —  guarda para ver cambios en /status</div>
       </div>        </div>
@@ -2335,6 +2365,9 @@ async function saveSettings(){
       subscribeOutages:document.getElementById('sp-subscribe-outages').checked,
       showUrl:document.getElementById('sp-show-url').checked,
       skin:document.getElementById('sp-skin').value,
+      sort:document.getElementById('sp-sort').value,
+      order:_spOrder,
+      downFirst:document.getElementById('sp-down-first').checked,
     },
     autoBackupInterval:parseInt(document.getElementById('cfg-auto-backup').value)||0,
   };
@@ -2791,6 +2824,7 @@ function loadStatusPageTab(){
   document.getElementById('sp-subscribe-outages').checked=sp.subscribeOutages===true;
   closeNoticeForm();
   loadNotices();
+  loadSpOrder(sp);
   _spCardStyle=sp.cardStyle||'default';
   updateCardStyleBtns();
   // Bind color pickers ↔ hex inputs
@@ -2799,6 +2833,83 @@ function loadStatusPageTab(){
     const hex=document.getElementById('sp-'+k+'-hex');
     picker.oninput=()=>{hex.value=picker.value;_spSet[k]=true;updateSpPreview();};
     hex.oninput=()=>{_spSet[k]=true;if(/^#[0-9a-fA-F]{6}$/.test(hex.value))picker.value=hex.value;};
+  });
+}
+// ─── Orden de la página pública ────────────────────────────────────
+let _spOrder=[]; // todos los servicios; en la lista solo salen los que se publican
+function loadSpOrder(sp){
+  const saved=sp.order||[];
+  const at=s=>{const i=saved.indexOf(s.id);return i<0?saved.length:i;};
+  _spOrder=[...sites].sort((a,b)=>at(a)-at(b)||a.name.localeCompare(b.name)).map(s=>s.id);
+  document.getElementById('sp-sort').value=sp.sort==='manual'?'manual':'name';
+  document.getElementById('sp-down-first').checked=sp.downFirst!==false;
+  document.getElementById('sp-frame').removeAttribute('src');
+  renderSpOrder();
+}
+function renderSpOrder(){
+  const manual=document.getElementById('sp-sort').value==='manual';
+  document.getElementById('sp-manual').style.display=manual?'block':'none';
+  if(!manual)return;
+  const shown=_spOrder.map(id=>sites.find(s=>s.id===id)).filter(s=>s&&s.public!==false);
+  document.getElementById('sp-order-list').innerHTML=shown.map(s=>`<li data-id="${s.id}"><button type="button" class="sp-grip" aria-label="${_t('Mover {0}', esc(s.name))}"><i class="ti ti-grip-vertical"></i></button>${kindIcon(s)}<span>${esc(s.name)}</span></li>`).join('');
+  const frame=document.getElementById('sp-frame');
+  if(frame.getAttribute('src'))updateSpOrderPreview();
+  else{frame.onload=updateSpOrderPreview;frame.src='/status?preview=1';}
+}
+function updateSpOrderPreview(){
+  const win=document.getElementById('sp-frame').contentWindow;
+  win?.setPreviewSort?.({order:[..._spOrder],downFirst:document.getElementById('sp-down-first').checked});
+}
+function commitSpOrder(){
+  const queue=[...document.querySelectorAll('#sp-order-list li')].map(li=>li.dataset.id);
+  const shown=new Set(queue);
+  _spOrder=_spOrder.map(id=>shown.has(id)?queue.shift():id);
+  updateSpOrderPreview();
+}
+// Arrastre con eventos de puntero: vale igual con ratón y con el dedo. Se mueven
+// los vecinos y no lo arrastrado, para no perder el puntero por el camino.
+function initSpOrder(){
+  const list=document.getElementById('sp-order-list');
+  const panel=list.closest('.settings-panel');
+  let item=null,y=0,frame=0;
+  const middle=el=>{const r=el.getBoundingClientRect();return r.top+r.height/2;};
+  const follow=()=>{
+    const box=panel.getBoundingClientRect();
+    if(y<box.top+50)panel.scrollTop-=8;else if(y>box.bottom-50)panel.scrollTop+=8;
+    while(item.previousElementSibling&&y<middle(item.previousElementSibling))list.insertBefore(item.previousElementSibling,item.nextElementSibling);
+    while(item.nextElementSibling&&y>middle(item.nextElementSibling))list.insertBefore(item.nextElementSibling,item);
+    frame=requestAnimationFrame(follow);
+  };
+  list.addEventListener('pointerdown',e=>{
+    const grip=e.target.closest('.sp-grip');
+    if(!grip||e.button!==0||item)return;
+    e.preventDefault();
+    grip.focus();
+    grip.setPointerCapture(e.pointerId);
+    item=grip.parentElement;y=e.clientY;
+    item.classList.add('dragging');
+    frame=requestAnimationFrame(follow);
+  });
+  list.addEventListener('pointermove',e=>{if(item)y=e.clientY;});
+  const drop=()=>{
+    if(!item)return;
+    cancelAnimationFrame(frame);
+    item.classList.remove('dragging');
+    item=null;
+    commitSpOrder();
+  };
+  list.addEventListener('pointerup',drop);
+  list.addEventListener('lostpointercapture',drop);
+  list.addEventListener('keydown',e=>{
+    const grip=e.target.closest('.sp-grip');
+    if(!grip||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;
+    e.preventDefault();
+    const li=grip.parentElement,up=e.key==='ArrowUp';
+    const other=up?li.previousElementSibling:li.nextElementSibling;
+    if(!other)return;
+    list.insertBefore(other,up?li.nextElementSibling:li);
+    li.scrollIntoView({block:'nearest'});
+    commitSpOrder();
   });
 }
 function setSpColor(key,val){
@@ -4533,6 +4644,7 @@ window.addEventListener('resize',()=>{if(currentId)drawChart(getRangeHistory());
 loadUiCfg();
 initMetricsAccordion();
 initDragDrop();
+initSpOrder();
 // ─── Quick update desde badge ────────────────────────────────────
 function quickUpdate(){
   const badge=document.getElementById('updateBadge');

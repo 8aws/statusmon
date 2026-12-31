@@ -262,6 +262,10 @@ El botón del altavoz del panel publica lo que quieras contar en `/status` (y en
 
 Con **Permitir suscribirse**, los visitantes reciben esos avisos (y, si quieres, las caídas) como notificación del navegador, sin dejar correo ni ningún dato. Necesita `https`; en iPhone y iPad, además, hay que añadir la página a la pantalla de inicio.
 
+### Orden de los servicios
+
+De serie salen por nombre, con las caídas y los mantenimientos arriba. En **Ajustes → Apariencia → Orden de los servicios → A mi manera** se ordenan arrastrando (o con las flechas del teclado), con vista previa, y el orden vale también para el widget. **Las caídas suben arriba** se puede quitar para que nada cambie de sitio; las incidencias activas se siguen viendo en la cabecera. Lo nuevo entra al final. El panel, la pantalla y las páginas de cliente no cambian.
+
 ---
 
 ## Informe mensual y páginas por cliente

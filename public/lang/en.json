@@ -1555,5 +1555,16 @@
   "Ese mantenimiento no existe o no es de esta clave": "That maintenance does not exist or does not belong to this key",
   "Falta el nombre": "The name is missing",
   "Ya existe un servicio igual y esta clave no puede usarlo": "A matching service already exists and this key cannot use it",
-  "Esta clave ya ha dado de alta todos los servicios que puede": "This key has already registered as many services as it can"
+  "Esta clave ya ha dado de alta todos los servicios que puede": "This key has already registered as many services as it can",
+ "Orden de los servicios": "Order of services",
+ "Ordenar": "Sort",
+ "En la página pública y en el widget": "On the public page and the widget",
+ "Por nombre": "By name",
+ "A mi manera": "My own order",
+ "Las caídas suben arriba": "Outages go to the top",
+ "Mientras dura la caída; después vuelven a su sitio": "While the outage lasts; then they go back to their place",
+ "Arrastra cada servicio por el asa, o muévelo con las flechas del teclado. Los ocultos no salen en la lista.": "Drag each service by its handle, or move it with the arrow keys. Hidden ones are not listed.",
+ "Así quedará la lista. Se publica al guardar los ajustes.": "This is how the list will look. It is published when you save the settings.",
+ "Vista previa de la página pública": "Preview of the public page",
+ "Mover {0}": "Move {0}"
 }

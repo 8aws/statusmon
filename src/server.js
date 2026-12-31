@@ -2391,7 +2391,11 @@ app.get('/api/status/public', (req, res) => {
   const maintenances = upcomingMaintenance(sites.filter(s => s.public !== false && !s.paused), maintenanceZone(cfg));
   // Available tags for filter UI (sin las de sitios ocultos)
   const allTags = [...new Set(sites.filter(s => s.public !== false).flatMap(s => s.tags || []))];
-  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances, today,
+  // Orden elegido a mano: solo con los identificadores de lo que se publica
+  const { sort, order, downFirst } = cfg.statusPage || {};
+  const manual = sort === 'manual' && Array.isArray(order)
+    ? { order: order.filter(id => Object.hasOwn(pub, id)), downFirst: downFirst !== false } : null;
+  res.json({ status: pub, checkedAt: Date.now(), maintenanceMode: cfg.maintenanceMode, allTags, maintenances, today, sort: manual,
     announcements: publicNotices(sites, tag), subscribe: !!push && cfg.statusPage?.subscribe === true,
     incidents: showIncidents === false ? null : publicIncidents(sites, tag) });
 });
@@ -3568,8 +3572,9 @@ app.get('/api/integration/wall', (req, res) => {
 
 // ─── Public status-page theme (no auth needed) ────────────────────
 app.get('/api/status-theme', (req, res) => {
-  const { statusPage = {} } = loadConfig();
-  res.json(statusPage);
+  // Sin el orden: incluye servicios ocultos y ya va, filtrado, en los datos
+  const { order, ...theme } = loadConfig().statusPage || {};
+  res.json(theme);
 });
 
 // ─── Version ──────────────────────────────────────────────────────
