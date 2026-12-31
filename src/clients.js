@@ -30,6 +30,13 @@ function website(value) {
   } catch { return null; }
 }
 
+// Hasta cinco direcciones, separadas por comas; null si alguna no lo es
+function emails(value) {
+  const list = String(value ?? '').split(/[,;\s]+/).filter(Boolean);
+  const ok = a => a.length <= 254 && /^[^\s@<>()"',;:\\]+@[^\s@<>()"',;:\\]+\.[^\s@<>()"',;:\\]+$/.test(a);
+  return list.length <= 5 && list.every(ok) ? list.join(', ') : null;
+}
+
 // Los datos del panel, comprobados. ids: los servicios que existen
 function clean(input, ids, list, previous = null) {
   const data = input || {};
@@ -43,6 +50,8 @@ function clean(input, ids, list, previous = null) {
   if (logo && !logoOk(logo)) return { error: 'El logotipo tiene que ser una imagen de menos de 256 KB' };
   const site = website(data.website);
   if (site === null) return { error: 'La web del cliente tiene que empezar por http:// o https://' };
+  const email = emails(data.email);
+  if (email === null) return { error: 'Alguna dirección de correo no es válida' };
   const known = new Set(ids);
   const unique = value => [...new Set(Array.isArray(value) ? value : [])];
   return { item: {
@@ -57,6 +66,9 @@ function clean(input, ids, list, previous = null) {
     private: data.private !== false,
     credit: data.credit !== false,
     key: previous?.key || newKey(),
+    email, autoSend: !!email && data.autoSend === true,
+    // Lo último enviado no lo cambia el formulario
+    ...(previous?.sent ? { sent: previous.sent } : {}),
   } };
 }
 

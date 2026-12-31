@@ -147,6 +147,8 @@ Los parámetros de monitorización (intervalo, timeout, historial máximo, etc.)
 ├── incidents.json       # Incidencias y sus notas
 ├── announcements.json   # Avisos y mantenimientos publicados a mano
 ├── clients.json         # Páginas por cliente (con la clave de sus enlaces)
+├── historico-AAAA.smz   # Histórico de más de un año, comprimido y cifrado
+├── .archivekey          # Clave del histórico (generada automáticamente)
 ├── alerts.json          # Avisos enviados y pendientes
 ├── state.json           # Lo que StatusMon recuerda entre reinicios
 ├── sessions.json        # Sesiones abiertas (no va en los backups)
@@ -261,15 +263,20 @@ Con **Permitir suscribirse**, los visitantes reciben esos avisos (y, si quieres,
 
 ## Informe mensual y páginas por cliente
 
-**Ajustes → Informes** abre el informe de cada mes (`/informe`): disponibilidad, incidencias, tiempo caído y tiempo de respuesta medio por servicio. «Imprimir o guardar en PDF» lo deja listo para enviar. En **Ajustes → Notificaciones → Resúmenes** se puede recibir además, el día 1, el resumen del mes anterior.
+**Ajustes → Informes** abre el informe de cada mes (`/informe`): disponibilidad, incidencias, tiempo caído y tiempo de respuesta medio por servicio. «Imprimir o guardar en PDF» lo deja listo para enviar. Además, el día 1 llega por tus canales el resumen del mes anterior (se apaga en **Ajustes → Notificaciones → Resúmenes**).
 
 Ahí mismo se crean las **páginas por cliente** (`/cliente/<nombre>`): su logotipo, su color, un texto de bienvenida y solo sus servicios (elegidos uno a uno o por etiqueta), con su propio informe.
 
 - Salen todos los servicios asignados al cliente, también los ocultos en la página general. Ninguno lleva direcciones ni motivos técnicos.
 - De serie, solo se entra con su enlace, que lleva una clave. «Enlace nuevo» anula el anterior. Trátalo como una contraseña de solo lectura.
-- Un cliente nunca ve nombres de servicios de otro. Los avisos generales (sin servicios marcados) sí los ven todos: no pongas en ellos nada de un cliente concreto.
+- Un cliente nunca ve nombres de servicios de otro. Un aviso general (sin servicios marcados) solo sale en las páginas de cliente si marcas «Mostrarlo también», y el formulario dice antes de publicar quién lo verá.
+- Lo que no responde durante un mantenimiento es una **parada**: no resta disponibilidad y el informe la cuenta aparte.
 
-Los informes salen del resumen diario, que desde la 6.0 se guarda algo más de un año. De antes solo hay lo que ya estuviera guardado (hasta 90 días), y sin tiempos de respuesta.
+Los informes salen del resumen diario. De antes de la 6.0 solo hay lo que ya estuviera guardado (hasta 90 días), y sin tiempos de respuesta.
+
+**Informe por correo:** con el correo de cada cliente puesto, se le puede enviar desde su ficha y, si se activa, sale solo el día 1 con el del mes anterior (si falla, se reintenta cada hora hasta el día 3, y la ficha dice por qué). Usa el correo configurado en **Ajustes → Notificaciones** (SMTP, relay o envío directo), aunque los avisos por correo estén apagados. Con dirección pública configurada incluye el enlace a su informe; sin ella va solo el resumen en texto.
+
+**Histórico a largo plazo:** pasados 400 días, el resumen diario, las incidencias, las paradas y los avisos salen de los datos vivos a un archivo por año (`/data/historico-AAAA.smz`), comprimido y cifrado. Los informes de esos meses siguen disponibles, y cada año se puede descargar en JSON desde Ajustes → Informes. La clave (`/data/.archivekey`) va en los backups junto a los archivos: sin ella no se pueden abrir, y con un backup entero sí. No son los datos de cada comprobación, que siempre han rotado.
 
 ---
 
@@ -475,6 +482,8 @@ statusmon/
 │   ├── announcements.js   # Avisos a mano y mantenimientos anunciados
 │   ├── monthly.js         # Informe mensual
 │   ├── clients.js         # Páginas por cliente
+│   ├── archive.js         # Histórico a largo plazo
+│   ├── confirm.js         # Confirmar caídas con otros nodos
 │   ├── security.js        # Verificación en dos pasos (TOTP)
 │   ├── sessions.js        # Sesiones abiertas
 │   ├── integrations.js    # Prometheus y Home Assistant

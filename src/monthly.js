@@ -32,7 +32,7 @@ const floor = pct => Math.floor(pct * 100) / 100;
 function months(daily, ids, current) {
   const found = new Set([current]);
   for (const id of ids) for (const day of Object.keys(daily[id] || {})) found.add(day.slice(0, 7));
-  return [...found].sort().reverse().slice(0, 13);
+  return [...found].sort().reverse();
 }
 
 // sites: [{ id, name, kind }]
@@ -47,6 +47,7 @@ function build({ month, zone, sites, daily, incidents, now = Date.now() }) {
     .sort((a, b) => a.start - b.start)
     .map(i => ({
       id: i.id, name: names.get(i.id), start: i.start, end: i.end,
+      ...(i.planned ? { planned: true } : {}),
       // Solo lo que cae dentro del mes
       ms: Math.max(0, Math.min(i.end ?? now, until) - Math.max(i.start, from)),
       ...(i.note ? { note: i.note } : {}),
@@ -55,37 +56,47 @@ function build({ month, zone, sites, daily, incidents, now = Date.now() }) {
   let first = null;
   const services = sites.map(site => {
     let ok = 0, total = 0, sum = 0, timed = 0, badDays = 0;
-    const days = keys.map(key => {
+    const maint = []; // días con alguna parada, por su posición
+    const days = keys.map((key, n) => {
       const b = daily[site.id]?.[key];
+      if (b?.[4]) maint.push(n);
       if (!b || !b[1]) return null;
       if (!first || key < first) first = key;
       ok += b[0]; total += b[1]; sum += b[2] || 0; timed += b[3] || 0;
       if (b[0] < b[1]) badDays++;
       return floor(b[0] / b[1] * 100);
     });
-    const mine = list.filter(i => i.id === site.id);
+    const mine = list.filter(i => i.id === site.id && !i.planned);
+    const stops = list.filter(i => i.id === site.id && i.planned);
+    const length = items => items.reduce((a, i) => a + i.ms, 0);
     return {
-      name: site.name, kind: site.kind, days, badDays,
+      name: site.name, kind: site.kind, days, maint, badDays,
       uptime: total ? floor(ok / total * 100) : null,
       responseTime: timed ? Math.round(sum / timed) : null,
-      incidents: mine.length, downMs: mine.reduce((a, i) => a + i.ms, 0),
+      incidents: mine.length, downMs: length(mine),
+      stops: stops.length, stopMs: length(stops),
     };
   });
 
   // Los que no existían o estaban parados ese mes no salen
-  const shown = services.filter(s => s.incidents || s.days.some(d => d !== null));
+  const shown = services.filter(s => s.incidents || s.stops || s.maint.length || s.days.some(d => d !== null));
   const measured = shown.filter(s => s.uptime !== null);
+  const real = list.filter(i => !i.planned), planned = list.filter(i => i.planned);
+  const bare = ({ id, ms, planned: _, ...i }) => i;
   return {
     month, from, to, partial: now < to,
     // Si los datos empiezan con el mes ya avanzado, hay que decirlo
     since: first && first > keys[0] ? first : null,
     overall: {
       uptime: measured.length ? floor(measured.reduce((a, s) => a + s.uptime, 0) / measured.length) : null,
-      incidents: list.length,
-      downMs: list.reduce((a, i) => a + i.ms, 0),
+      incidents: real.length,
+      downMs: real.reduce((a, i) => a + i.ms, 0),
+      stops: planned.length,
+      stopMs: planned.reduce((a, i) => a + i.ms, 0),
     },
     services: shown,
-    incidents: list.map(({ id, ms, ...i }) => i),
+    incidents: real.map(bare),
+    stops: planned.map(bare),
   };
 }
 

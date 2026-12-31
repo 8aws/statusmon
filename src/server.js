@@ -496,7 +496,7 @@ const DEFAULT_CONFIG = {
   sslCriticalDays: 7,  // critical alert when ≤ N days
   // Avisos del propio servidor (0 = no avisar de esa medida)
   hostAlerts: { enabled: false, disk: 90, ram: 90, cpu: 95, minutes: 5 },
-  report: { enabled: false, day: 1, hour: 9 },   // resumen semanal (lunes a las 9); monthly: true, además uno el día 1
+  report: { enabled: false, day: 1, hour: 9, monthly: true },   // resumen semanal (lunes a las 9) y, el día 1, el del mes anterior
   watchdog: { url: '', minutes: 5 },             // latido hacia un vigilante externo
   metricsInterval: 60,      // seconds between host metrics samples
   metricsMaxHistory: 1440,  // max entries in memory (1440 × 60s = 24h)
@@ -690,7 +690,7 @@ function recordEntry(siteId, entry) {
   if (entry.ssl) drop('ssl', e => e.ssl);
   if (entry.redirects) drop('redirects', e => e.redirects);
   h.push(entry);
-  daily.record(dailyStats, siteId, dayOf(entry.ts), entry.up, entry.responseTime);
+  daily.record(dailyStats, siteId, dayOf(entry.ts), entry.up, entry.responseTime, entry.planned);
   const maxH = loadConfig().maxHistory || 500;
   if (h.length > maxH) history[siteId] = h.slice(-maxH);
 }
@@ -716,7 +716,7 @@ function loadDaily(current) {
   // Al estrenarlo, lo que aún esté en el historial
   const zone = maintenanceZone(loadConfig()); // una vez, no por registro
   Object.entries(current).forEach(([id, entries]) => {
-    if (!store[id]) entries.forEach(e => daily.record(store, id, maintenance.dayKey(e.ts, zone), e.up, e.responseTime));
+    if (!store[id]) entries.forEach(e => daily.record(store, id, maintenance.dayKey(e.ts, zone), e.up, e.responseTime, e.planned));
   });
   return store;
 }
@@ -1283,7 +1283,7 @@ const MAIL_PRESETS = {
 const MAIL_TIMEOUTS = { connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 };
 
 // Entrega sin intermediario: al servidor MX de cada dominio destinatario
-async function sendDirect(smtp, subject, text) {
+async function sendDirect(smtp, subject, text, sender = 'StatusMon') {
   const name = require('os').hostname();
   const from = smtp.from || `statusmon@${name}`;
   const byDomain = new Map();
@@ -1299,7 +1299,7 @@ async function sendDirect(smtp, subject, text) {
     for (const host of hosts.slice(0, 3)) {
       try {
         const transporter = nodemailer.createTransport({ host, port: 25, secure: false, name, tls: { rejectUnauthorized: false }, ...MAIL_TIMEOUTS });
-        await transporter.sendMail({ from: `StatusMon <${from}>`, to, subject, text });
+        await transporter.sendMail({ from: { name: sender, address: from }, to, subject, text });
         failure = null;
         break;
       } catch (e) { failure = e; }
@@ -1311,7 +1311,6 @@ async function sendDirect(smtp, subject, text) {
 async function sendEmail(cfg, site, result, type) {
   const smtp = cfg.smtp;
   if (!smtp.enabled || !smtp.to) return;
-  const method = smtp.method || 'smtp';
 
   const status = tn(ALERT_LABELS[type]?.[1] || type.toUpperCase());
 
@@ -1320,9 +1319,21 @@ async function sendEmail(cfg, site, result, type) {
   const date    = new Date().toLocaleString(i18n.info(notifyLang()).locale, { timeZone: maintenanceZone(cfg) });
   const body    = `${site.name} (${site.url}) — ${status}.\n\n${detail}\n\n${tn('Fecha: {0}', date)}\n-- StatusMon`;
 
+  await sendMail(smtp, subject, body);
+}
+
+// ¿Hay con qué enviar? El envío directo no necesita nada más
+function mailReady(smtp = {}) {
+  const method = smtp.method || 'smtp';
+  if (method === 'direct') return true;
+  return MAIL_PRESETS[method] ? !!(smtp.user && smtp.pass) : !!smtp.host;
+}
+
+async function sendMail(smtp, subject, text, { to = smtp.to, name = 'StatusMon' } = {}) {
+  const method = smtp.method || 'smtp';
   try {
     if (method === 'direct') {
-      await sendDirect(smtp, subject, body);
+      await sendDirect({ ...smtp, to }, subject, text, name);
     } else {
       const preset = MAIL_PRESETS[method];
       const host = preset ? preset.host : smtp.host;
@@ -1336,7 +1347,7 @@ async function sendEmail(cfg, site, result, type) {
         tls: { rejectUnauthorized: !isPrivateHost(host) },
         ...MAIL_TIMEOUTS,
       });
-      await transporter.sendMail({ from: `StatusMon <${smtp.from || smtp.user}>`, to: smtp.to, subject, text: body });
+      await transporter.sendMail({ from: { name, address: smtp.from || smtp.user }, to, subject, text });
     }
   } catch(e) { throw new Error(`[${method}] ${e.message}`); }
 }
@@ -1419,6 +1430,10 @@ function saveIncidents() {
   try { atomicWriteFileSync(INCIDENTS_FILE, JSON.stringify(incidents)); }
   catch (e) { console.warn('[incidencias] no se pudieron guardar:', e.message); }
 }
+// ¿En mantenimiento, de la clase que sea? Lo que falle entonces es una parada
+const underMaintenance = site => !!(loadConfig().maintenanceMode || site.maintenance || inMaintenanceWindow(site));
+const plannedMark = (site, result) => (result.up === false && underMaintenance(site) ? { planned: true } : {});
+
 // ¿Se preguntará a la red antes de avisar de este fallo?
 const confirms = (site, result, cfg) => confirmation.settings(cfg).on && !isMuted(site) && confirmation.eligible(site, result);
 
@@ -1433,21 +1448,21 @@ function tellOutage(site, down, item) {
 }
 // La que aún no se ha contado porque se esperaba a la red
 function tellPendingOutage(site) {
-  const open = incidents.find(i => i.id === site.id && i.end === null);
+  const open = incidents.find(i => i.id === site.id && i.end === null && !i.planned);
   if (open && !open.told) tellOutage(site, true, open);
 }
 
 // Silenciado o dependiente también cuenta: el historial dice lo que pasó
 function trackIncident(site, result) {
   const cfg = loadConfig();
-  const quiet = cfg.maintenanceMode || site.maintenance || inMaintenanceWindow(site);
+  const quiet = underMaintenance(site);
   const after = hb.isHeartbeat(site) ? 1 : (cfg.alertAfterChecks || 2);
   if (!incidentLog.track(incidents, { id: site.id, up: result.up, quiet, after })) return;
   saveIncidents();
-  const item = incidents.filter(i => i.id === site.id).pop();
+  const item = incidents.filter(i => i.id === site.id && !i.planned).pop();
   if (!item) return;
   if (item.end !== null) { if (item.told) tellOutage(site, false, item); }
-  else if (!confirms(site, result, cfg)) tellOutage(site, true, item);
+  else if (!item.planned && !confirms(site, result, cfg)) tellOutage(site, true, item);
 }
 
 // Aviso push a los visitantes suscritos, si la suscripción está abierta
@@ -1570,8 +1585,11 @@ async function handleAlerts(site, result) {
 }
 
 // ─── Stats ────────────────────────────────────────────────────────
-function computeStats(entries) {
-  if (!entries || !entries.length) return null;
+// Las paradas (fallos en mantenimiento) no restan disponibilidad
+const counted = list => list.filter(e => e.up || !e.planned);
+function computeStats(all) {
+  const entries = counted(all || []);
+  if (!entries.length) return null;
   const upE = entries.filter(e=>e.up), downE = entries.filter(e=>!e.up);
   const times = upE.map(e=>e.responseTime).filter(t=>t!=null).sort((a,b)=>a-b); // los heartbeats no tienen tiempo de respuesta
   const ttfbs = upE.filter(e=>e.ttfb).map(e=>e.ttfb).sort((a,b)=>a-b);
@@ -1589,8 +1607,8 @@ function computeStats(entries) {
   for(const e of entries){if(!e.up){tempStreak++;if(tempStreak>longestOutage)longestOutage=tempStreak;}else{if(tempStreak>0)outageCount++;tempStreak=0;}}
   if(tempStreak>0)outageCount++;
   for(let i=entries.length-1;i>=0;i--){if(!entries[i].up)currentStreak++;else break;}
-  let downMs=0; // cada caída dura hasta el registro siguiente
-  for(let i=0;i<entries.length-1;i++)if(!entries[i].up)downMs+=entries[i+1].ts-entries[i].ts;
+  let downMs=0; // cada caída dura hasta el registro siguiente, sea el que sea
+  for(let i=0;i<all.length-1;i++)if(!all[i].up&&!all[i].planned)downMs+=all[i+1].ts-all[i].ts;
   const spanMs=entries.length>1?entries[entries.length-1].ts-entries[0].ts:0;
   const mtbf=outageCount>0?Math.round(spanMs/outageCount/60000):null;
   const now=Date.now();
@@ -1699,7 +1717,7 @@ function sendReport(cfg = loadConfig()) {
 // El del mes pasado; null si no hay datos de él
 function sendMonthlyReport(cfg = loadConfig()) {
   const month = monthly.shift(dayOf(Date.now()).slice(0, 7), 1);
-  const report = monthlyReport(loadSites().sites, month);
+  const report = monthlyReport(loadSites().sites, month, { everything: true });
   if (report.month !== month || !report.services.length) return null;
   const base = publicBase(cfg.publicUrl);
   const text = weekly.monthText(report, { t: tn, locale: i18n.info(notifyLang()).locale, link: base ? `${base}/informe?month=${month}` : null });
@@ -1715,10 +1733,12 @@ function checkReport() {
   const clock = maintenance.wallClock(now, maintenanceZone(cfg));
   // El mensual sale el día 1; si estaba apagado, el 2 o el 3
   const month = today.slice(0, 7);
-  if (r.monthly && Number(today.slice(8)) <= 3 && clock.hour >= Number(r.hour ?? 9) && loadState().lastMonthly !== month) {
+  const due = Number(today.slice(8)) <= 3 && clock.hour >= Number(r.hour ?? 9);
+  if (due && r.monthly !== false && loadState().lastMonthly !== month) {
     saveState({ lastMonthly: month });
     sendMonthlyReport(cfg);
   }
+  if (due) autoSendClients(monthly.shift(month, 1)).catch(e => console.warn('[informes]', e.message));
   if (!r.enabled) return;
   if (clock.weekday !== Number(r.day) || clock.hour < Number(r.hour) || loadState().lastReport === today) return;
   saveState({ lastReport: today });
@@ -2107,8 +2127,9 @@ function tooSmall(site, size) {
 
 function recordHeartbeat(site, result, ts, extra = {}) {
   if (!history[site.id]) history[site.id] = [];
-  daily.record(dailyStats, site.id, dayOf(ts), result.up);
-  history[site.id].push({ ts, up: result.up, responseTime: null, ttfb: null, statusCode: null, error: result.error, bodySize: null, stack: null, ssl: null, redirects: null,
+  const mark = plannedMark(site, result);
+  daily.record(dailyStats, site.id, dayOf(ts), result.up, null, mark.planned);
+  history[site.id].push({ ...mark, ts, up: result.up, responseTime: null, ttfb: null, statusCode: null, error: result.error, bodySize: null, stack: null, ssl: null, redirects: null,
     ...(typeof extra.size === 'number' ? { size: extra.size } : {}), ...(typeof extra.duration === 'number' ? { duration: extra.duration } : {}) });
   const maxH = loadConfig().maxHistory || 500;
   if (history[site.id].length > maxH) history[site.id] = history[site.id].slice(-maxH);
@@ -2119,7 +2140,7 @@ async function runHeartbeat(site) {
   const result = hb.evaluate(site, ts);
   const last = (history[site.id] || []).slice(-1)[0];
   if (result.up === false && (!last || last.up)) recordHeartbeat(site, result, ts);
-  if (result.up === false) daily.markDown(dailyStats, site.id, dayOf(ts));
+  if (result.up === false) daily.markDown(dailyStats, site.id, dayOf(ts), underMaintenance(site));
   setHeartbeatStatus(site, result, ts);
   await handleAlerts(site, result);
 }
@@ -2167,7 +2188,7 @@ async function runSiteCheck(site) {
   const current = loadSites().sites.find(s => s.id === site.id);
   if (!current || current.paused) return;
   const ts = Date.now();
-  recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl, redirects: result.redirects || null });
+  recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl, redirects: result.redirects || null, ...plannedMark(current, result) });
   markHistoryDirty();
   const anomaly = detectAnomaly(history[site.id]);
   status[site.id] = { ...result, lastCheck: ts, name: current.name, url: current.url, id: site.id, paused: false, maintenance: !!current.maintenance || inMaintenanceWindow(current), degraded: !!anomaly, anomaly };
@@ -2314,7 +2335,7 @@ app.get('/api/status/public', (req, res) => {
   // Ocultar en la página pública también quita el dato de la respuesta
   const { showUptime, showTtfb, showIncidents } = cfg.statusPage || {};
   if (showIncidents !== false) Object.entries(pub).forEach(([id, s]) => {
-    const open = s.up === false && incidents.find(i => i.id === id && i.end === null);
+    const open = s.up === false && incidents.find(i => i.id === id && i.end === null && !i.planned);
     if (open) s.incident = { since: open.start, note: open.note || null };
   });
   Object.values(pub).forEach(s => {
@@ -2337,7 +2358,6 @@ app.get('/api/status/public', (req, res) => {
 
 // ─── Avisos y mantenimientos anunciados ───────────────────────────
 function saveNotices() {
-  announcements.prune(notices);
   atomicWriteFileSync(NOTICES_FILE, JSON.stringify(notices));
 }
 // Los que se publican: sin nombres de servicios ocultos
@@ -2657,7 +2677,7 @@ app.post('/api/check/:id', async (req, res) => {
   const result = await checkSiteResilient(site);
   const ts = Date.now();
   status[site.id] = { ...result, lastCheck: ts, name: site.name, url: site.url, id: site.id, maintenance: !!site.maintenance };
-  recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl });
+  recordEntry(site.id, { ts, up: result.up, responseTime: result.responseTime, ttfb: result.ttfb, statusCode: result.statusCode, error: result.error, bodySize: result.bodySize, stack: result.stack, ssl: result.ssl, ...plannedMark(site, result) });
   flushHistoryNow();
   res.json({ ...status[site.id], stats: computeStats(history[site.id]) });
 });
@@ -3358,7 +3378,7 @@ app.get('/api/integration/wall', (req, res) => {
     }
     if (!all && page.showTtfb === false) responseTime = null;
     const since = r.state === 'down' && (all || page.showIncidents !== false)
-      ? incidents.find(i => i.id === r.id && i.end === null)?.start ?? null : null;
+      ? incidents.find(i => i.id === r.id && i.end === null && !i.planned)?.start ?? null : null;
     return { id: r.id, name: r.name, kind: r.kind, state: r.state, responseTime, uptime24h, days, since };
   });
   res.setHeader('Cache-Control', 'no-store');
@@ -4072,26 +4092,33 @@ app.get('/api/sla/:id', (req, res) => {
   }
 
   const filtered  = h.filter(e => e.ts >= from && e.ts < to);
-  const upCount   = filtered.filter(e => e.up).length;
-  const downCount = filtered.length - upCount;
-  const uptimePct = filtered.length ? +(upCount / filtered.length * 100).toFixed(4) : null;
+  const checks    = counted(filtered);
+  const upCount   = checks.filter(e => e.up).length;
+  const downCount = checks.length - upCount;
+  const uptimePct = checks.length ? +(upCount / checks.length * 100).toFixed(4) : null;
 
-  // Compute outage periods
-  const outages = [];
-  let outStart = null;
-  for (const e of filtered) {
-    if (!e.up && outStart === null) outStart = e.ts;
-    if (e.up && outStart !== null) { outages.push({ from: outStart, to: e.ts, durationMs: e.ts - outStart }); outStart = null; }
-  }
-  if (outStart !== null) outages.push({ from: outStart, to: now, durationMs: now - outStart });
+  // Periodos sin responder: las caídas y, aparte, las paradas por mantenimiento
+  const periods = wanted => {
+    const out = [];
+    let start = null;
+    for (const e of filtered) {
+      const inside = !e.up && !!e.planned === wanted;
+      if (inside && start === null) start = e.ts;
+      if (!inside && start !== null) { out.push({ from: start, to: e.ts, durationMs: e.ts - start }); start = null; }
+    }
+    if (start !== null) out.push({ from: start, to: now, durationMs: now - start });
+    return out;
+  };
+  const outages = periods(false), stops = periods(true);
   const totalDowntimeMs  = outages.reduce((a, o) => a + o.durationMs, 0);
+  const totalStopMs      = stops.reduce((a, o) => a + o.durationMs, 0);
 
   if (req.query.format === 'csv') {
     const name = site.name.replace(/[^a-z0-9]/gi, '_');
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="sla-${name}-${label}.csv"`);
-    const rows = ['period,site,total_checks,up_checks,down_checks,uptime_pct,downtime_min,outages'];
-    rows.push([label, site.name, filtered.length, upCount, downCount, uptimePct ?? '', Math.round(totalDowntimeMs / 60000), outages.length].join(','));
+    const rows = ['period,site,total_checks,up_checks,down_checks,uptime_pct,downtime_min,outages,maintenance_stop_min,maintenance_stops'];
+    rows.push([label, site.name, checks.length, upCount, downCount, uptimePct ?? '', Math.round(totalDowntimeMs / 60000), outages.length, Math.round(totalStopMs / 60000), stops.length].join(','));
     // Outage detail rows
     if (outages.length) {
       rows.push('');
@@ -4101,7 +4128,7 @@ app.get('/api/sla/:id', (req, res) => {
     return res.send(rows.join('\n'));
   }
 
-  res.json({ site: site.name, period: label, from, to, total: filtered.length, upCount, downCount, uptimePct, totalDowntimeMs, totalDowntimeMin: Math.round(totalDowntimeMs / 60000), outages });
+  res.json({ site: site.name, period: label, from, to, total: checks.length, upCount, downCount, uptimePct, totalDowntimeMs, totalDowntimeMin: Math.round(totalDowntimeMs / 60000), outages, stops, totalStopMs });
 });
 
 // ─── Push notification endpoints ──────────────────────────────────
@@ -4172,22 +4199,83 @@ catch (e) {
 }
 const saveClients = () => atomicWriteFileSync(CLIENTS_FILE, JSON.stringify(clients));
 
-// Sin mes pedido (o sin datos de él), el último cerrado; si no lo hay, el actual
-function monthlyReport(sites, month) {
+// ─── Histórico a largo plazo ──────────────────────────────────────
+const history_ = require('./archive')(DATA_DIR, atomicWriteFileSync);
+
+// Primero se escribe el histórico; si falla, todo sigue donde estaba
+function archiveOld(now = Date.now()) {
+  const cutoff = dayOf(now - daily.KEEP * 86400000);
+  const days = daily.older(dailyStats, cutoff);
+  const gone = incidentLog.expired(incidents, now);
+  const said = announcements.expired(notices, now);
+  if (!Object.keys(days).length && !gone.length && !said.length) return;
+  try {
+    history_.add({ daily: days, incidents: gone, notices: said, names: Object.fromEntries(loadSites().sites.map(s => [s.id, s.name])) });
+  } catch (e) { return console.error('[histórico] no se ha podido guardar:', e.message); }
+  daily.drop(dailyStats, cutoff);
+  const out = new Set([...gone, ...said]);
+  incidents = incidents.filter(i => !out.has(i));
+  notices = notices.filter(a => !out.has(a));
+  flushHistoryNow();
+  saveIncidents();
+  saveNotices();
+}
+
+// Lo archivado que puede tocar un mes: su año y el anterior (una caída larga)
+function archivedFor(month) {
+  const out = { daily: {}, incidents: [], notices: [], names: {} };
+  const year = Number(month.slice(0, 4));
+  for (const y of [year - 1, year]) {
+    try {
+      const data = history_.load(String(y));
+      if (!data) continue;
+      for (const [id, days] of Object.entries(data.daily)) out.daily[id] = { ...out.daily[id], ...days };
+      out.incidents.push(...data.incidents);
+      out.notices.push(...data.notices);
+      Object.assign(out.names, data.names);
+    } catch (e) { console.error(`[histórico] no se puede leer ${y}:`, e.message); }
+  }
+  return out;
+}
+function archivedMonths(ids) {
+  const found = [];
+  for (const year of history_.years()) {
+    try {
+      const { daily: days } = history_.load(year);
+      found.push(...monthly.months(days, ids || Object.keys(days), null).filter(Boolean));
+    }
+    catch (e) { console.error(`[histórico] no se puede leer ${year}:`, e.message); }
+  }
+  return found;
+}
+
+// Sin mes pedido (o sin datos de él), el último cerrado; si no lo hay, el actual.
+// everything: el informe de todo, que incluye lo que ya no existe pero se archivó
+function monthlyReport(sites, month, { shown = notices, everything = false } = {}) {
   const now = Date.now();
   const current = dayOf(now).slice(0, 7);
-  const available = monthly.months(dailyStats, sites.map(s => s.id), current);
+  const ids = everything ? [...new Set([...sites.map(s => s.id), ...Object.keys(dailyStats)])] : sites.map(s => s.id);
+  const available = [...new Set([...monthly.months(dailyStats, ids, current), ...archivedMonths(everything ? null : ids)])].sort().reverse();
   const chosen = available.includes(month) ? month : available.find(m => m < current) || current;
+  const old = archivedFor(chosen);
+  const known = new Map(sites.map(s => [s.id, { id: s.id, name: s.name, kind: siteKind(s) }]));
+  if (everything) for (const id of Object.keys(old.daily)) if (!known.has(id) && old.names[id]) known.set(id, { id, name: old.names[id], kind: 'web' });
+  const days = {};
+  for (const id of known.keys()) days[id] = { ...old.daily[id], ...dailyStats[id] };
   const report = monthly.build({
-    month: chosen, zone: maintenanceZone(loadConfig()), daily: dailyStats, incidents, now,
-    sites: sites.map(s => ({ id: s.id, name: s.name, kind: siteKind(s) })),
+    month: chosen, zone: maintenanceZone(loadConfig()), daily: days, incidents: old.incidents.concat(incidents), now,
+    sites: [...known.values()],
   });
-  const names = new Map(sites.map(s => [s.id, s.name]));
-  report.notices = announcements.visible(notices, names, { now, from: report.from, to: report.to }).reverse()
+  const names = new Map([...known.values()].map(s => [s.id, s.name]));
+  const published = old.notices.filter(a => everything || a.services.length || a.clients).concat(shown);
+  report.notices = announcements.visible(published, names, { now, from: report.from, to: report.to }).reverse()
     .map(a => ({ kind: a.kind, title: a.title, start: a.start, end: a.end, services: a.services }));
   report.months = available;
   return report;
 }
+
+// Un aviso general no llega a las páginas de cliente si no se marca
+const clientNotices = () => notices.filter(a => a.services.length || a.clients);
 
 // Lo que se enseña de la marca; nunca la clave ni qué servicios tiene dentro
 const brandOf = c => ({ name: c.name, logo: c.logo, accent: c.accent, theme: c.theme, intro: c.intro, website: c.website, credit: c.credit });
@@ -4220,22 +4308,89 @@ app.get('/api/client/:slug', (req, res) => {
       };
     }),
     incidents: incidentLog.visible(incidents, names),
-    announcements: announcements.visible(notices, names),
+    announcements: announcements.visible(clientNotices(), names),
     maintenances: upcomingMaintenance(sites, maintenanceZone(loadConfig())),
   });
 });
 app.get('/api/client/:slug/report', (req, res) => {
   const client = clientFor(req, res);
   if (!client) return;
-  res.json({ brand: brandOf(client), report: monthlyReport(clientPages.sitesOf(client, loadSites().sites), req.query.month) });
+  res.json({ brand: brandOf(client), report: monthlyReport(clientPages.sitesOf(client, loadSites().sites), req.query.month, { shown: clientNotices() }) });
 });
 
 app.get('/api/report/monthly', (req, res) => {
   const client = req.query.client ? clients.find(c => c.id === req.query.client) : null;
   if (req.query.client && !client) return res.status(404).json({ error: 'Ese cliente ya no existe' });
   const all = loadSites().sites;
-  res.json({ brand: client ? brandOf(client) : ownBrand(), report: monthlyReport(client ? clientPages.sitesOf(client, all) : all, req.query.month) });
+  res.json({
+    brand: client ? brandOf(client) : ownBrand(),
+    report: monthlyReport(client ? clientPages.sitesOf(client, all) : all, req.query.month, client ? { shown: clientNotices() } : { everything: true }),
+  });
 });
+
+// Los años archivados y su contenido, para guardarlo fuera o consultarlo
+app.get('/api/archive', (req, res) => res.json({ years: history_.years() }));
+app.get('/api/archive/:year', (req, res) => {
+  let data = null;
+  try { if (/^\d{4}$/.test(req.params.year)) data = history_.load(req.params.year); }
+  catch (e) { console.error('[histórico]', e.message); return res.status(500).json({ error: 'No se puede abrir ese histórico' }); }
+  if (!data) return res.status(404).json({ error: 'No encontrado' });
+  res.setHeader('Content-Disposition', `attachment; filename="historico-${req.params.year}.json"`);
+  res.json(data);
+});
+
+// El informe de un cliente por correo: texto y, si hay dirección pública, su enlace
+async function sendClientReport(client, month) {
+  const cfg = loadConfig();
+  if (!client.email) throw new Error(tn('Ese cliente no tiene correo'));
+  if (!mailReady(cfg.smtp)) throw new Error(tn('Falta configurar el correo en Ajustes → Notificaciones'));
+  const report = monthlyReport(clientPages.sitesOf(client, loadSites().sites), month, { shown: clientNotices() });
+  if ((month && report.month !== month) || !report.services.length) return null;
+  const locale = i18n.info(notifyLang()).locale;
+  const base = publicBase(cfg.publicUrl);
+  const link = base ? `${base}/cliente/${client.slug}/informe?${new URLSearchParams({ ...(client.private ? { k: client.key } : {}), month: report.month })}` : null;
+  const when = new Date(`${report.month}-15T00:00:00Z`).toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const sender = cfg.statusPage?.title || 'StatusMon';
+  const text = [
+    weekly.monthText(report, { t: tn, locale, link }),
+    report.partial ? tn('Mes en curso: datos hasta hoy.') : '',
+    `-- \n${sender}`,
+  ].filter(Boolean).join('\n\n');
+  await sendMail(cfg.smtp, `${client.name} — ${tn('Informe de {0}', when)}`, text, { to: client.email, name: sender });
+  return report;
+}
+
+// Envía y deja apuntado cómo fue. El cliente puede haber cambiado mientras tanto
+async function deliverClientReport(id, month) {
+  const client = () => clients.find(c => c.id === id);
+  if (!client()) return null;
+  const note = sent => { const c = client(); if (c) { c.sent = { ...c.sent, ...sent, ts: Date.now() }; saveClients(); } };
+  try {
+    const report = await sendClientReport(client(), month);
+    // Un mes a medias no cuenta como enviado: el completo saldrá el día 1
+    if (report) note({ error: '', ...(report.partial ? {} : { month: report.month }) });
+    return report;
+  } catch (e) {
+    note({ error: e.message.slice(0, 200) });
+    throw e;
+  }
+}
+
+const clientAttempts = new Map(); // cliente → último intento
+let sendingClients = false;
+// Días 1 a 3, a quien lo tenga activado; si falla, se reintenta cada hora
+async function autoSendClients(previous) {
+  if (sendingClients) return;
+  sendingClients = true;
+  try {
+    for (const { id } of clients.filter(c => c.autoSend && c.email && c.sent?.month !== previous)) {
+      if (Date.now() - (clientAttempts.get(id) || 0) < 3600000) continue;
+      clientAttempts.set(id, Date.now());
+      try { await deliverClientReport(id, previous); }
+      catch (e) { console.warn('[informes] no se ha podido enviar a un cliente:', e.message); }
+    }
+  } finally { sendingClients = false; }
+}
 
 const findClient = (req, res) => {
   const item = clients.find(c => c.id === req.params.id);
@@ -4249,7 +4404,20 @@ function storeClient(req, res, previous) {
   saveClients();
   res.json(item);
 }
-app.get('/api/clients', (req, res) => res.json({ list: clients, base: publicBase(loadConfig().publicUrl) }));
+app.get('/api/clients', (req, res) => {
+  const cfg = loadConfig();
+  res.json({ list: clients, base: publicBase(cfg.publicUrl), mail: mailReady(cfg.smtp) });
+});
+// Envío a mano: el último mes cerrado o, si aún no hay, lo que va del actual
+app.post('/api/clients/:id/send', async (req, res) => {
+  const item = findClient(req, res);
+  if (!item) return;
+  try {
+    const report = await deliverClientReport(item.id);
+    if (!report) return res.status(400).json({ error: 'Todavía no hay datos que enviar' });
+    res.json({ ok: true, month: report.month });
+  } catch (e) { res.status(502).json({ error: e.message }); }
+});
 app.post('/api/clients', (req, res) => storeClient(req, res, null));
 app.put('/api/clients/:id', (req, res) => {
   const item = findClient(req, res);
@@ -4394,6 +4562,9 @@ app.listen(PORT, () => {
   scheduleMetrics();
   scheduleAutoBackup();
   scheduleSafetyFlush();
+  const tidy = () => { try { archiveOld(); } catch (e) { console.error('[histórico]', e.message); } };
+  setTimeout(tidy, 20000);
+  setInterval(tidy, 6 * 3600000);
   setTimeout(() => checkHost().catch(() => {}), 5000);
   setInterval(() => checkHost().catch(e => console.warn('[servidor]', e.message)), 60000);
   setTimeout(() => { beatWatchdog(true).catch(() => {}); checkReport(); }, 10000);

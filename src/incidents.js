@@ -1,8 +1,9 @@
 // ─── Historial de incidencias ─────────────────────────────────────
 // Una incidencia empieza tras varios fallos seguidos (los mismos que hacen falta
-// para avisar) y acaba con la primera comprobación que responde.
+// para avisar) y acaba con la primera comprobación que responde. Lo que no
+// responde durante un mantenimiento es una parada (planned): se guarda aparte.
 
-const KEEP = 400 * 86400000; // como el resumen diario, para los informes
+const KEEP = 400 * 86400000; // como el resumen diario; después, al histórico
 const MAX = 3000;
 const fails = new Map(); // id → { n, since }
 
@@ -16,27 +17,35 @@ function close(list, id, now) {
   return !!open;
 }
 
-// up: resultado de la comprobación. quiet: en mantenimiento, no abre nada
+// up: resultado de la comprobación. quiet: en mantenimiento. Devuelve true si cambia algo
 function track(list, { id, up, quiet, after = 2, now = Date.now() }) {
   if (up === null) return false;
   if (up) return close(list, id, now);
-  if (quiet) { fails.delete(id); return false; }
-  if (list.some(isOpen(id))) return false;
+  const open = list.find(isOpen(id));
+  if (quiet) {
+    fails.delete(id);
+    // Si ya estaba caído antes del mantenimiento, sigue siendo esa caída
+    if (open) return false;
+    list.push({ id, start: now, end: null, planned: true });
+    return true;
+  }
+  if (open && !open.planned) return false;
+  // Acabó el mantenimiento y sigue sin responder: desde ahora cuenta como caída
+  if (open) open.end = now;
   const f = fails.get(id) || { n: 0, since: now };
   f.n++;
   fails.set(id, f);
-  if (f.n < after) return false;
+  if (f.n < after) return !!open;
   fails.delete(id);
   list.push({ id, start: f.since, end: null });
-  prune(list, now);
   return true;
 }
 
-function prune(list, now) {
-  for (let i = list.length - 1; i >= 0; i--) {
-    if (list[i].end !== null && list[i].end < now - KEEP) list.splice(i, 1);
-  }
-  if (list.length > MAX) list.splice(0, list.length - MAX);
+// Las que toca pasar al histórico: las cerradas hace mucho y las que sobren
+function expired(list, now = Date.now()) {
+  const old = list.filter(i => i.end !== null && i.end < now - KEEP);
+  const excess = list.length - old.length - MAX;
+  return excess > 0 ? old.concat(list.filter(i => i.end !== null && i.end >= now - KEEP).slice(0, excess)) : old;
 }
 
 // El aviso que escribe quien administra; vacío lo quita. Devuelve la incidencia
@@ -55,10 +64,10 @@ function remove(list, id) {
 }
 
 // Las de los servicios dados (id → nombre), de la más reciente a la más antigua.
-// No lleva direcciones ni motivos técnicos: es lo que se publica
+// No lleva direcciones ni motivos técnicos ni las paradas: es lo que se publica
 function visible(list, names, { days = 30, limit = 30, now = Date.now() } = {}) {
   return list
-    .filter(i => names.has(i.id) && (i.end === null || i.end >= now - days * 86400000))
+    .filter(i => !i.planned && names.has(i.id) && (i.end === null || i.end >= now - days * 86400000))
     .sort((a, b) => b.start - a.start)
     .slice(0, limit)
     .map(i => ({ key: `${i.id}-${i.start}`, name: names.get(i.id), start: i.start, end: i.end, ...(i.note ? { note: i.note, noteAt: i.noteAt || i.start } : {}) }));
@@ -95,4 +104,4 @@ ${items}
 `;
 }
 
-module.exports = { track, close, remove, prune, setNote, visible, rss };
+module.exports = { track, close, remove, expired, setNote, visible, rss };

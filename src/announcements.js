@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const KINDS = ['info', 'incident', 'maintenance'];
 const DAY = 86400000;
-const KEEP = 400 * DAY;  // lo que se guarda lo terminado, para los informes
+const KEEP = 400 * DAY;  // lo que sigue a mano; después, al histórico
 const SHOWN = 30 * DAY;  // lo que se enseña fuera
 const MAX = 200;
 const MAX_UPDATES = 30;
@@ -31,6 +31,7 @@ function clean(input, ids, previous = null, now = Date.now()) {
   return { item: {
     id: previous?.id || crypto.randomBytes(6).toString('hex'),
     kind, title, text: text(data.text, 2000), services, start, end,
+    clients: !services.length && data.clients === true, // solo cuenta en los generales
     createdAt: previous?.createdAt || now,
     updates: previous?.updates || [],
   } };
@@ -55,10 +56,11 @@ function addUpdate(item, value, resolve, now = Date.now()) {
 const covers = (list, siteId, now = Date.now()) =>
   list.some(a => a.kind === 'maintenance' && state(a, now) === 'active' && a.services.includes(siteId));
 
-function prune(list, now = Date.now()) {
-  for (let i = list.length - 1; i >= 0; i--) if (list[i].end && list[i].end < now - KEEP) list.splice(i, 1);
-  if (list.length > MAX) list.splice(0, list.length - MAX);
-  return list;
+// Los que toca pasar al histórico: terminados hace mucho y los que sobren
+function expired(list, now = Date.now()) {
+  const old = list.filter(a => a.end && a.end < now - KEEP);
+  const excess = list.length - old.length - MAX;
+  return excess > 0 ? old.concat(list.filter(a => a.end && a.end < now && a.end >= now - KEEP).slice(0, excess)) : old;
 }
 
 // Lo que se publica. names: servicios visibles (id → nombre). Un aviso sobre
@@ -76,4 +78,4 @@ function visible(list, names, { only = null, now = Date.now(), from = now - SHOW
     }));
 }
 
-module.exports = { KINDS, clean, state, addUpdate, covers, prune, visible };
+module.exports = { KINDS, clean, state, addUpdate, covers, expired, visible };

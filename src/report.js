@@ -66,6 +66,8 @@ function monthText(report, { t = fill, locale = 'es', link = null } = {}) {
   const { uptime, incidents, downMs } = report.overall;
   lines.push(`${plural(report.services.length, 'servicio', 'servicios')}${uptime === null ? '' : ` · ${t('disponibilidad media {0}', pct(uptime))}`}`);
   lines.push(incidents ? `${plural(incidents, 'incidencia', 'incidencias')} · ${t('tiempo caído: {0}', span(downMs))}` : t('Ninguna incidencia.'));
+  const { stops, stopMs } = report.overall;
+  if (stops) lines.push(`${plural(stops, 'parada por mantenimiento', 'paradas por mantenimiento')} · ${span(stopMs)}`);
   const failed = report.services.filter(s => s.uptime !== null && s.uptime < 100).sort((a, b) => a.uptime - b.uptime);
   if (failed.length) {
     lines.push('');

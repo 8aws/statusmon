@@ -273,7 +273,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:24p
 .htable tr:hover td{background:var(--faint)}
 .htable tr:last-child td{border-bottom:none}
 .badge{display:inline-block;padding:1px 7px;border-radius:4px;font-size:9px;font-weight:600}
-.badge.up{background:var(--up2);color:var(--up)}.badge.down{background:var(--down2);color:var(--down)}
+.badge.up{background:var(--up2);color:var(--up)}.badge.down{background:var(--down2);color:var(--down)}.badge.planned{background:var(--warn2);color:var(--warn)}.sp-bar.planned{background:var(--warn);opacity:.75}.ub-seg.planned{background:var(--warn)}
 
 /* ── Settings ── */
 .settings-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(6px);z-index:300;align-items:flex-end;justify-content:center;padding:0}
@@ -1329,7 +1329,9 @@ textarea.setting-input{resize:vertical;line-height:1.5}
               <div class="field" style="flex:1;min-width:170px"><label for="nt-start">Empieza</label><input type="datetime-local" class="setting-input full" id="nt-start"></div>
               <div class="field" style="flex:1;min-width:170px"><label for="nt-end">Termina</label><input type="datetime-local" class="setting-input full" id="nt-end"></div>
             </div>
-            <div class="field"><label>Servicios afectados (ninguno: aviso general)</label><div id="nt-services" style="max-height:130px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px"></div></div>
+            <div class="field"><label>Servicios afectados (ninguno: aviso general)</label><div id="nt-services" onchange="noticeAudience()" style="max-height:130px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px"></div></div>
+            <label id="nt-clients-row" style="display:none;gap:8px;align-items:center;font-size:12px;margin:8px 0;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="nt-clients" style="width:auto;margin:0" onchange="noticeAudience()"> <span>Mostrarlo también en las páginas de cliente</span></label>
+            <div class="setting-sub" id="nt-audience" style="display:none;margin:6px 0"></div>
             <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin:8px 0"><input type="checkbox" id="nt-notify"> <span>Enviar aviso a quien esté suscrito</span></label>
             <div style="display:flex;gap:7px;justify-content:flex-end">
               <button type="button" class="btn-cancel" onclick="closeNoticeForm()">Cancelar</button>
@@ -1469,6 +1471,10 @@ textarea.setting-input{resize:vertical;line-height:1.5}
         <div class="settings-section-title">Informe mensual</div>
         <div class="setting-sub" style="margin-bottom:8px">Disponibilidad, incidencias y tiempo caído de cada mes. Se puede imprimir o guardar en PDF.</div>
         <button type="button" class="btn-sm" onclick="window.open('/informe','_blank')">Ver el informe de todos los servicios</button>
+        <div id="archive-box" style="display:none;margin-top:12px">
+          <div class="setting-sub" style="margin-bottom:6px">Lo de hace más de un año se guarda aparte, comprimido y cifrado. Sigue saliendo en los informes.</div>
+          <div id="archive-years" style="display:flex;gap:4px;flex-wrap:wrap"></div>
+        </div>
       </div>
       <div class="settings-section">
         <div class="settings-section-title">Páginas por cliente</div>
@@ -1486,6 +1492,12 @@ textarea.setting-input{resize:vertical;line-height:1.5}
           <div class="setting-row"><label for="cl-theme"><div class="setting-label">Fondo de su página</div></label><select class="setting-input" id="cl-theme" style="width:120px;text-align:left"><option value="dark">Oscuro</option><option value="light">Claro</option></select></div>
           <div class="field"><label for="cl-intro">Texto de bienvenida (opcional)</label><textarea class="setting-input full" id="cl-intro" rows="2" maxlength="500"></textarea></div>
           <div class="field"><label for="cl-website">Su web (opcional)</label><input class="setting-input full" type="url" id="cl-website" maxlength="200" placeholder="https://…"></div>
+          <div class="field"><label for="cl-email">Su correo (para enviarle el informe)</label><input class="setting-input full" id="cl-email" maxlength="500" placeholder="contacto@acme.com" autocomplete="off"></div>
+          <div class="setting-row">
+            <div><div class="setting-label">Enviarle el informe cada mes</div><div class="setting-sub">El día 1, el del mes anterior</div></div>
+            <label class="toggle"><input type="checkbox" id="cl-auto"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="setting-sub" id="cl-mail-hint" style="margin-bottom:8px"></div>
           <div class="setting-row">
             <div><div class="setting-label">Solo con el enlace</div><div class="setting-sub">El enlace lleva una clave. Sin esto, basta con saber la dirección</div></div>
             <label class="toggle"><input type="checkbox" id="cl-private"><span class="toggle-slider"></span></label>
@@ -1881,7 +1893,7 @@ async function openSettings(){
   const rep={enabled:false,day:1,hour:9,...serverCfg.report};
   document.getElementById('cfg-report-hour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
   document.getElementById('cfg-report-enabled').checked=rep.enabled;
-  document.getElementById('cfg-report-monthly').checked=rep.monthly===true;
+  document.getElementById('cfg-report-monthly').checked=rep.monthly!==false;
   toggleCollapse('report-body',rep.enabled);
   document.getElementById('cfg-report-day').value=rep.day;
   document.getElementById('cfg-report-hour').value=rep.hour;
@@ -2444,13 +2456,26 @@ const SP_DEFAULT={bg:'#1c1f2e',text:'#eef0fa',accent:'#6c63ff'};
 const _spSet={bg:false,text:false,accent:false};
 const spColor=k=>_spSet[k]?document.getElementById('sp-'+k+'-hex').value||'':'';
 // ─── Avisos publicados a mano ─────────────────────────────────────
-let _notices=[],_noticeEdit=null,_noticeUpdating=null;
+let _notices=[],_noticeEdit=null,_noticeUpdating=null,_noticeClients=[];
+// Quién lo verá en su página de cliente, antes de publicarlo
+function noticeAudience(){
+  const ids=[...document.querySelectorAll('#nt-services input:checked')].map(i=>i.value);
+  const general=!ids.length;
+  document.getElementById('nt-clients-row').style.display=general&&_noticeClients.length?'flex':'none';
+  const all=document.getElementById('nt-clients').checked;
+  const owns=c=>sites.some(s=>ids.includes(s.id)&&(c.services.includes(s.id)||(s.tags||[]).some(t=>c.tags.some(x=>x.toLowerCase()===t.toLowerCase()))));
+  const names=_noticeClients.filter(c=>general?all:owns(c)).map(c=>c.name);
+  const el=document.getElementById('nt-audience');
+  el.style.display=_noticeClients.length?'':'none';
+  el.textContent=names.length?_t('Lo verán en su página: {0}',names.join(', ')):_t('Ningún cliente lo verá en su página');
+}
 const NOTICE_STATE={scheduled:_t('Programado'),active:_t('En curso'),ended:_t('Terminado')};
 const localInput=ts=>ts?new Date(ts-new Date(ts).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
 async function loadNotices(){
   try{
     const d=await (await apiFetch('/api/announcements')).json();
     _notices=d.list||[];
+    _noticeClients=(await (await apiFetch('/api/clients')).json()).list||[];
     document.getElementById('notice-subs').textContent=d.subscribers?_t('Dispositivos suscritos: {0}',d.subscribers):'';
     renderNoticeList();
   }catch{}
@@ -2490,9 +2515,11 @@ function editNotice(id){
   document.getElementById('nt-start').value=localInput(a?a.start:Date.now());
   document.getElementById('nt-end').value=localInput(a?a.end:null);
   document.getElementById('nt-notify').checked=false;
+  document.getElementById('nt-clients').checked=!!a?.clients;
   document.getElementById('nt-services').innerHTML=sites.map(s=>`<label style="display:flex;gap:5px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)"><input type="checkbox" style="width:auto;margin:0" value="${esc(s.id)}" ${a&&a.services.includes(s.id)?'checked':''}> <span>${esc(s.name)}</span></label>`).join('');
   document.getElementById('notice-form').style.display='block';
   document.getElementById('notice-new').style.display='none';
+  noticeAudience();
   document.getElementById('nt-title').focus();
 }
 function closeNoticeForm(){
@@ -2516,6 +2543,7 @@ async function saveNotice(){
     start:time('nt-start'),end:time('nt-end'),
     services:[...document.querySelectorAll('#nt-services input:checked')].map(i=>i.value),
     notify:document.getElementById('nt-notify').checked,
+    clients:document.getElementById('nt-clients').checked,
   };
   if(await noticeCall('/api/announcements'+(_noticeEdit?'/'+_noticeEdit:''),_noticeEdit?'PUT':'POST',body)){closeNoticeForm();showToast(_t('Publicado'));}
 }
@@ -2543,26 +2571,52 @@ async function deleteNotice(id){
 }
 
 // ─── Páginas por cliente ──────────────────────────────────────────
-let _clients=[],_clientBase=null,_clientEdit=null,_clientLogo='';
+let _clients=[],_clientBase=null,_clientMail=false,_clientEdit=null,_clientLogo='';
 const clientLink=c=>`${_clientBase||location.origin}/cliente/${c.slug}${c.private?'?k='+c.key:''}`;
+async function loadArchive(){
+  try{
+    const {years}=await (await apiFetch('/api/archive')).json();
+    document.getElementById('archive-box').style.display=years.length?'':'none';
+    document.getElementById('archive-years').innerHTML=years.map(y=>`<button type="button" class="btn-sm" onclick="downloadArchive('${Number(y)}')">${_t('Descargar {0}',Number(y))}</button>`).join('');
+  }catch{}
+}
+// La descarga necesita la sesión: un enlace suelto no la llevaría
+async function downloadArchive(year){
+  const r=await apiFetch('/api/archive/'+year);
+  if(!r.ok)return showToast(_t('No se ha podido'),'error');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(await r.blob());a.download=`historico-${year}.json`;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
 async function loadClientsTab(){
   closeClientForm();
+  loadArchive();
   try{
     const d=await (await apiFetch('/api/clients')).json();
-    _clients=d.list||[];_clientBase=d.base;
+    _clients=d.list||[];_clientBase=d.base;_clientMail=!!d.mail;
     renderClientList();
   }catch{}
+}
+const monthName=m=>new Date(m+'-15T00:00:00Z').toLocaleDateString(I18N.locale,{month:'long',year:'numeric',timeZone:'UTC'});
+async function sendClientReport(id,button){
+  const c=_clients.find(x=>x.id===id);
+  if(!confirm(_t('¿Enviar el informe a {0}?',c.email)))return;
+  button.disabled=true;
+  if(await clientCall(`/api/clients/${id}/send`,'POST'))showToast(_t('✓ Informe enviado'));
+  else await loadClientsTab();
 }
 function renderClientList(){
   document.getElementById('client-list').innerHTML=_clients.map(c=>`
     <div style="padding:8px 0;border-bottom:1px solid var(--faint)">
       <div class="setting-label" style="overflow-wrap:anywhere">${esc(c.name)}</div>
-      <div class="setting-sub">/cliente/${esc(c.slug)} · ${c.private?_t('solo con el enlace'):_t('abierta')}</div>
+      <div class="setting-sub">/cliente/${esc(c.slug)} · ${c.private?_t('solo con el enlace'):_t('abierta')}${c.autoSend?' · '+_t('envío mensual'):''}</div>
+      ${c.sent?.error?`<div class="setting-sub" style="color:var(--down);overflow-wrap:anywhere">${_t('No se pudo enviar: {0}',esc(c.sent.error))}</div>`:c.sent?.month?`<div class="setting-sub">${_t('Enviado el informe de {0}',monthName(c.sent.month))}</div>`:''}
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">
         <button type="button" class="btn-sm" onclick="editClient('${c.id}')">${_t('Editar')}</button>
         <button type="button" class="btn-sm" onclick="copyClientLink('${c.id}')">${_t('Copiar enlace')}</button>
         <button type="button" class="btn-sm" onclick="window.open('/cliente/${esc(c.slug)}${c.private?'?k='+esc(c.key):''}','_blank','noreferrer')">${_t('Abrir')}</button>
         <button type="button" class="btn-sm" onclick="window.open('/informe?client=${esc(c.id)}','_blank')">${_t('Informe')}</button>
+        ${c.email?`<button type="button" class="btn-sm" onclick="sendClientReport('${c.id}',this)">${_t('Enviar por correo')}</button>`:''}
         ${c.private?`<button type="button" class="btn-sm" onclick="renewClientKey('${c.id}')">${_t('Enlace nuevo')}</button>`:''}
         <button type="button" class="btn-sm" onclick="deleteClient('${c.id}')">${_t('Borrar')}</button>
       </div>
@@ -2575,6 +2629,9 @@ function editClient(id){
   const val=(k,v)=>document.getElementById(k).value=v;
   val('cl-name',c?c.name:'');val('cl-slug',c?c.slug:'');val('cl-intro',c?c.intro:'');val('cl-website',c?c.website:'');
   val('cl-accent',c?.accent||'#6c63ff');val('cl-theme',c?c.theme:'dark');val('cl-logo','');
+  val('cl-email',c?.email||'');
+  document.getElementById('cl-auto').checked=!!c?.autoSend;
+  document.getElementById('cl-mail-hint').textContent=!_clientMail?_t('Para enviar hace falta configurar el correo en Notificaciones.'):!_clientBase?_t('Sin dirección pública configurada, el correo irá sin enlace al informe.'):'';
   document.getElementById('cl-private').checked=c?c.private:true;
   document.getElementById('cl-credit').checked=c?c.credit:true;
   document.getElementById('cl-services').innerHTML=sites.map(s=>clientCheck(s.id,s.name,c&&c.services.includes(s.id))).join('');
@@ -2616,7 +2673,8 @@ async function saveClient(){
   const checked=id=>[...document.querySelectorAll(`#${id} input:checked`)].map(i=>i.value);
   const body={name:val('cl-name'),slug:val('cl-slug'),services:checked('cl-services'),tags:checked('cl-tags'),logo:_clientLogo,
     accent:val('cl-accent'),theme:val('cl-theme'),intro:val('cl-intro'),website:val('cl-website'),
-    private:document.getElementById('cl-private').checked,credit:document.getElementById('cl-credit').checked};
+    private:document.getElementById('cl-private').checked,credit:document.getElementById('cl-credit').checked,
+    email:val('cl-email'),autoSend:document.getElementById('cl-auto').checked};
   if(await clientCall('/api/clients'+(_clientEdit?'/'+_clientEdit:''),_clientEdit?'PUT':'POST',body))showToast(_t('✓ Cliente guardado'));
 }
 async function copyClientLink(id){
@@ -2789,8 +2847,9 @@ function renderRangeSummary(h){
   const el=document.getElementById('range-summary');
   if(!el||!h.length){if(el)el.textContent='';return;}
   const total=h.length;
+  const counted=h.filter(e=>e.up||!e.planned).length; // las paradas no restan
   const upCount=h.filter(e=>e.up).length;
-  const uptimePct=total?Math.round(upCount/total*100):0;
+  const uptimePct=counted?Math.round(upCount/counted*100):100;
   const rts=h.filter(e=>e.up&&e.responseTime>0).map(e=>e.responseTime);
   const mean=rts.length?Math.round(rts.reduce((a,b)=>a+b,0)/rts.length):null;
   const sorted=[...rts].sort((a,b)=>a-b);
@@ -2816,7 +2875,7 @@ function renderRangeTable(h){
   const rows=reversed.slice(0,limit);
   body.innerHTML=rows.map(e=>`<tr>
     <td>${fmtDate(e.ts)}</td>
-    <td><span class="badge ${e.up?'up':'down'}">${e.up?'OK':_t('CAÍDO')}</span></td>
+    <td><span class="badge ${e.up?'up':e.planned?'planned':'down'}">${e.up?'OK':e.planned?_t('PARADA'):_t('CAÍDO')}</span></td>
     <td style="color:var(--muted)">${e.statusCode||'–'}</td>
     <td class="${rtCls(e.responseTime,e.up)}" style="font-weight:600">${e.up?fmt(e.responseTime):'–'}</td>
     <td style="color:var(--accent)">${e.ttfb?fmt(e.ttfb):'–'}</td>
@@ -3154,12 +3213,12 @@ function chartTop(times){
   const usual=sorted[Math.floor((sorted.length-1)*0.75)];
   return Math.max(Math.min(sorted[sorted.length-1],usual*1.8),1);
 }
-const pointText=e=>`${fmtDate(e.ts)}: ${e.up?(e.responseTime==null?'OK':fmt(e.responseTime)):_t('CAÍDO')}`;
+const pointText=e=>`${fmtDate(e.ts)}: ${e.up?(e.responseTime==null?'OK':fmt(e.responseTime)):e.planned?_t('PARADA'):_t('CAÍDO')}`;
 function sparkline(h){
   const data=h.slice(-30);if(!data.length)return'';
   const times=data.filter(e=>e.up&&e.responseTime!=null).map(e=>e.responseTime);
   // Las tareas no miden tiempos: una barra por señal
-  if(!times.length)return'<div class="sparkline">'+data.map(e=>`<div class="sp-bar ${e.up?'up':'down'}" style="height:${e.up?12:22}px" title="${pointText(e)}"></div>`).join('')+'</div>';
+  if(!times.length)return'<div class="sparkline">'+data.map(e=>`<div class="sp-bar ${e.up?'up':e.planned?'planned':'down'}" style="height:${e.up?12:22}px" title="${pointText(e)}"></div>`).join('')+'</div>';
   const W=100,H=30,top=chartTop(times),step=W/data.length;
   const x=i=>+(step*(i+0.5)).toFixed(2),y=v=>+(H-2-Math.min(v/top,1)*(H-5)).toFixed(2);
   const runs=[[]];let marks='',hits='';
@@ -3180,7 +3239,7 @@ function sparkline(h){
 function uptime24BarHtml(h){
   if(!h||!h.length)return'';
   const data=h.slice(-32);
-  return data.map(e=>`<div class="ub-seg ${e.up?'up':'down'}" title="${fmtDate(e.ts)}: ${e.up?(e.responseTime==null?'OK':fmt(e.responseTime)):_t('CAÍDO')}"></div>`).join('');
+  return data.map(e=>`<div class="ub-seg ${e.up?'up':e.planned?'planned':'down'}" title="${pointText(e)}"></div>`).join('');
 }
 function computeHealth(site,s,st){
   if(site.paused)return null;
@@ -3823,6 +3882,7 @@ function renderHeatmap(hist) {
     const d = new Date(e.ts);
     const day = (d.getDay() + 6) % 7;
     const hour = d.getHours();
+    if (!e.up && e.planned) continue; // una parada no es un fallo
     cells[day][hour].n++;
     if (!e.up) cells[day][hour].down++;
     else if (e.responseTime) cells[day][hour].sum += e.responseTime;
@@ -4748,8 +4808,9 @@ function renderTimeline() {
   let start = null;
   for (let i = 0; i < h.length; i++) {
     const e = h[i];
-    if (!e.up && start === null) start = e.ts;
-    if (e.up && start !== null) { outages.push({ start, end: e.ts, dur: e.ts - start }); start = null; }
+    const down = !e.up && !e.planned;
+    if (down && start === null) start = e.ts;
+    if (!down && start !== null) { outages.push({ start, end: e.ts, dur: e.ts - start }); start = null; }
   }
   if (start !== null) outages.push({ start, end: Date.now(), dur: Date.now() - start, ongoing: true });
 
@@ -4823,7 +4884,7 @@ function drawIncidents(){
   const shown=_incAll?_incList:_incList.slice(0,3);
   document.getElementById('d-inc-list').innerHTML=shown.map(i=>`<div class="inc-row">
     <div class="inc-head">
-      <span class="${i.end?'':'open'}">${when(i.start)} · ${i.end?_t('duró ')+fmtSpan(Math.max(60,Math.round((i.end-i.start)/1000))):_t('sigue abierta')}</span>
+      <span class="${i.end||i.planned?'':'open'}">${i.planned?_t('Parada por mantenimiento')+' · ':''}${when(i.start)} · ${i.end?_t('duró ')+fmtSpan(Math.max(60,Math.round((i.end-i.start)/1000))):_t('sigue abierta')}</span>
       ${_incEdit===i.start?'':`<button class="btn btn-sm" onclick="editIncident(${Number(i.start)})">${i.note?_t('Editar nota'):_t('Añadir nota')}</button>`}
     </div>
     ${_incEdit===i.start?`<textarea class="setting-input" id="inc-note" maxlength="500" placeholder="${_t('Qué pasa, qué se está haciendo o qué se arregló')}" aria-label="${_t('Nota de la incidencia')}">${esc(i.note||'')}</textarea>

@@ -20,14 +20,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 - **Avisos a mano** en la página pública y en el RSS: información, incidencias y mantenimientos, con novedades, y sin nombres de servicios ocultos.
 - **Mantenimientos anunciados**: mientras duran, sus servicios no avisan.
 - **Suscripción de los visitantes** con notificaciones del navegador, sin correo ni datos personales (desactivada de serie).
-- **Informe mensual** imprimible (o PDF): disponibilidad, incidencias, tiempo caído y tiempo de respuesta. Y, si se activa, un resumen el día 1 por los canales configurados.
+- **Informe mensual** imprimible (o PDF): disponibilidad, incidencias, tiempo caído y tiempo de respuesta. Y un resumen el día 1 por los canales configurados (activado de serie).
 - **Páginas por cliente** con su logotipo, color y solo sus servicios, accesibles con un enlace con clave.
 - **Confirmar caídas con otros nodos** antes de avisar (desactivado de serie). El aviso nunca se pierde: sale pasado el plazo o si la red no contesta.
+- **Informe por correo a cada cliente**: a mano o automático el día 1, con el SMTP o relay ya configurado.
+- **Histórico a largo plazo**: lo de más de 400 días se archiva por años, comprimido y cifrado, sigue saliendo en los informes y se puede descargar.
 - **Cosmos Cloud**: sus rutas se añaden como servicios, y avisa si un contenedor se para o deja de estar sano. Con una clave de API de solo lectura.
 - **Firma de las versiones** (Ed25519). Al subir o descargar un ZIP, el panel dice si la firma está comprobada.
 
 ### Changed
-- El resumen diario, las incidencias y los avisos terminados se guardan 400 días (antes 90), para los informes. La página pública sigue enseñando lo mismo.
+- Los fallos durante un mantenimiento ya no restan disponibilidad ni cuentan como caídas: son paradas, que se guardan y muestran aparte.
+- Las direcciones ya no se envían a otros nodos en cada comprobación fallida, sino solo al confirmar una caída (si se activa) o al pulsar el botón; y nunca con usuario, contraseña o parámetros.
+- El resumen diario, las incidencias y los avisos terminados siguen a mano 400 días (antes 90) y después pasan al histórico. La página pública sigue enseñando lo mismo.
 - La actualización por ZIP ya no escribe sobre la imagen: cada versión se guarda en `/data/app`, así que sobrevive a recrear el contenedor.
 - Las versiones mayores se actualizan cambiando la imagen; el ZIP las rechaza.
 

@@ -20,7 +20,7 @@ h1{font-size:22px}
 h1::first-letter{text-transform:uppercase}
 .sub{color:var(--muted)}
 h2{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--accent);margin:28px 0 10px;break-after:avoid}
-.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .cards div{border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
 .cards b{display:block;font-size:22px}
 .cards span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
@@ -31,12 +31,13 @@ h2{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--accen
 .figures b{color:var(--text)}
 .days{display:flex;gap:2px;height:14px;margin-top:8px}
 .day{flex:1;border-radius:2px;background:var(--up)}
-.day.some{background:var(--warn)}.day.bad{background:var(--down)}.day.none{background:var(--line)}
+.day.some{background:var(--warn)}.day.bad{background:var(--down)}.day.none{background:var(--line)}.day.stop{background:#8a93b2}
 .item{padding:8px 0;border-bottom:1px solid var(--line);break-inside:avoid;overflow-wrap:anywhere}
 .note{color:var(--muted);white-space:pre-line}
 .foot{margin-top:28px;font-size:11px;color:var(--muted)}
 .empty{text-align:center;color:var(--muted);padding:40px}
 @media(max-width:600px){.sheet{padding:22px 18px}.cards{grid-template-columns:repeat(2,1fr)}}
+@media print{.cards{grid-template-columns:repeat(5,1fr)}}
 @media print{
   @page{margin:14mm}
   body{background:#fff}
@@ -94,6 +95,7 @@ function render({ brand, report: r }) {
       <div><b>${pct(r.overall.uptime)}</b><span>${_t('Disponibilidad')}</span></div>
       <div><b>${r.overall.incidents}</b><span>${_t('Incidencias')}</span></div>
       <div><b>${span(r.overall.downMs)}</b><span>${_t('Tiempo caído')}</span></div>
+      ${r.overall.stops ? `<div><b>${span(r.overall.stopMs)}</b><span>${_t('Paradas por mantenimiento')}</span></div>` : ''}
       <div><b>${r.services.length}</b><span>${_t('Servicios')}</span></div>
     </div>
     <h2>${_t('Por servicio')}</h2>
@@ -105,10 +107,11 @@ function render({ brand, report: r }) {
             <span><b>${pct(s.uptime)}</b> ${_t('disponible')}</span>
             <span><b>${s.badDays}</b> ${s.badDays === 1 ? _t('día con fallos') : _t('días con fallos')}</span>
             <span><b>${s.incidents}</b> ${s.incidents === 1 ? _t('incidencia') : _t('incidencias')}${s.downMs ? ` (${span(s.downMs)})` : ''}</span>
+            ${s.stops ? `<span><b>${s.stops}</b> ${s.stops === 1 ? _t('parada') : _t('paradas')} (${span(s.stopMs)})</span>` : ''}
             ${s.responseTime == null ? '' : `<span><b>${s.responseTime} ms</b> ${_t('de media')}</span>`}
           </span>
         </div>
-        <div class="days">${s.days.map((v, i) => `<div class="day ${v == null ? 'none' : v === 100 ? '' : v >= 95 ? 'some' : 'bad'}" title="${i + 1}: ${v == null ? _t('sin datos') : pct(v)}"></div>`).join('')}</div>
+        <div class="days">${s.days.map((v, i) => { const stop = s.maint.includes(i) && (v == null || v === 100); return `<div class="day ${stop ? 'stop' : v == null ? 'none' : v === 100 ? '' : v >= 95 ? 'some' : 'bad'}" title="${i + 1}: ${stop ? _t('parada por mantenimiento') : v == null ? _t('sin datos') : pct(v)}"></div>`; }).join('')}</div>
       </div>`).join('')}
     <h2>${_t('Incidencias')}</h2>
     ${r.incidents.length ? r.incidents.map(i => `
@@ -116,9 +119,14 @@ function render({ brand, report: r }) {
         <div class="row"><b>${esc(i.name)}</b><span>${when(i.start)} – ${i.end ? when(i.end) : _t('sigue')}</span></div>
         ${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
       </div>`).join('') : `<div class="item">${_t('Ninguna incidencia.')}</div>`}` : `<div class="empty">${_t('No hay datos de este mes.')}</div>`}
+    ${r.stops.length ? `<h2>${_t('Paradas por mantenimiento')}</h2>${r.stops.map(i => `
+      <div class="item">
+        <div class="row"><b>${esc(i.name)}</b><span>${when(i.start)} – ${i.end ? when(i.end) : _t('sigue')}</span></div>
+        ${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
+      </div>`).join('')}` : ''}
     ${r.notices.length ? `<h2>${_t('Avisos y mantenimientos')}</h2>${r.notices.map(a => `
       <div class="item"><div class="row"><b>${esc(a.title)}</b><span>${a.end ? `${when(a.start)} – ${when(a.end)}` : when(a.start)}</span></div>${a.services.length ? `<div class="note">${a.services.map(esc).join(', ')}</div>` : ''}</div>`).join('')}` : ''}
-    <p class="foot">${_t('La disponibilidad es el porcentaje de comprobaciones correctas. El tiempo caído suma las incidencias; no se abren durante un mantenimiento.')}</p>
+    <p class="foot">${_t('La disponibilidad es el porcentaje de comprobaciones correctas. Lo que no responde durante un mantenimiento es una parada: se cuenta aparte y no resta.')}</p>
     <p class="foot">${_t('Generado el {0}', date(Date.now(), { year: 'numeric' }))}${brand.credit ? ' · StatusMon' : ''}</p>`;
 }
 
