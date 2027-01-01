@@ -1,6 +1,23 @@
 {
   "releases": [
     {
+      "version": "6.0.0",
+      "date": "2027-01-01",
+      "title": "Nuevo nombre, idiomas y actualizaciones",
+      "description": "StatusMon pasa a llamarse StatusVerse. Es una versión mayor: se actualiza cambiando la imagen del contenedor, no con el ZIP. Tus datos y carpetas no cambian.",
+      "highlights": [
+        "Español e inglés, y tus propios idiomas",
+        "Aviso de versión nueva e instalación automática firmada",
+        "Avisos a mano, mantenimientos y suscripción de visitantes",
+        "Informe mensual y páginas por cliente",
+        "Mapa en vivo de la red y claves de API",
+        "Contenedor sin root, Node 24 y cabeceras de seguridad"
+      ],
+      "downloadUrl": "https://github.com/8aws/statusmon/releases/download/v6.0.0/statusverse-v6.0.0.zip",
+      "available": true,
+      "changelog": "https://github.com/8aws/statusmon/releases/tag/v6.0.0"
+    },
+    {
       "version": "5.10.0",
       "date": "2026-12-30",
       "title": "Diseño Aurora, modo pantalla e incidencias",

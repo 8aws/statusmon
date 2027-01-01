@@ -1587,5 +1587,13 @@
  "se ha unido": "joined",
  "ha dado señales": "checked in",
  "ha dejado de verse": "is no longer seen",
- "{0} nodos han dado señales": "{0} nodes checked in"
+ "{0} nodos han dado señales": "{0} nodes checked in",
+ "Nuevo nombre, idiomas y actualizaciones": "New name, languages and updates",
+ "StatusMon pasa a llamarse StatusVerse. Es una versión mayor: se actualiza cambiando la imagen del contenedor, no con el ZIP. Tus datos y carpetas no cambian.": "StatusMon is now called StatusVerse. This is a major version: update by changing the container image, not with the ZIP. Your data and folders stay the same.",
+ "Español e inglés, y tus propios idiomas": "Spanish and English, plus your own languages",
+ "Aviso de versión nueva e instalación automática firmada": "New version notices and signed automatic installation",
+ "Avisos a mano, mantenimientos y suscripción de visitantes": "Manual announcements, maintenance and visitor subscriptions",
+ "Informe mensual y páginas por cliente": "Monthly report and per-client pages",
+ "Mapa en vivo de la red y claves de API": "Live network map and API keys",
+ "Contenedor sin root, Node 24 y cabeceras de seguridad": "Rootless container, Node 24 and security headers"
 }

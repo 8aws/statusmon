@@ -1,4 +1,4 @@
-const CACHE = 'statusmon-v5.10.0';
+const CACHE = 'statusmon-v6.0.0';
 const FONTS_CACHE = 'statusmon-fonts-v1';
 const STATIC = ['/', '/status', '/manifest.json', '/aurora.css', '/skin.js', '/i18n.js', '/pantalla', '/icon-192.svg', '/icon-512.svg', '/icon-180.png'];
 

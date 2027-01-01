@@ -5,9 +5,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
 ---
 
-## [Sin publicar] — 6.0 (StatusVerse)
+## [6.0.0] — 2027-01-01
 
-**Al actualizar:**
+**StatusVerse. Al actualizar:**
+- Es una versión mayor: se actualiza **cambiando la imagen del contenedor** (`docker compose pull && docker compose up -d`; si la construyes tú, con `update.sh`). Un panel 5.x rechaza el ZIP de la 6.0.
 - StatusMon pasa a llamarse StatusVerse. Tus datos, carpetas y contenedor no cambian. Los correos llegan con el asunto `[StatusVerse]`: si los filtras por `[StatusMon]`, cambia el filtro.
 - Quien tenga el navegador en un idioma distinto del español verá la aplicación en inglés. Se cambia con el selector de idioma.
 - El contenedor deja de ejecutarse como root: en el primer arranque, las carpetas de datos y copias pasan a ser del usuario 1000. Si algo tuyo lee esas carpetas desde fuera, ten en cuenta el cambio; `PUID`/`PGID` eligen otro usuario y `PUID=0` lo deja como antes.
